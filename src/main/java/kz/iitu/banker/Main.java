@@ -1,0 +1,58 @@
+package kz.iitu.banker;
+
+import javafx.application.Application;
+import javafx.beans.binding.Bindings;
+import javafx.beans.binding.DoubleBinding;
+import javafx.scene.Group;
+import javafx.scene.Scene;
+import javafx.scene.layout.StackPane;
+import javafx.stage.Stage;
+import kz.iitu.banker.db.Database;
+import kz.iitu.banker.db.SettingsDao;
+import kz.iitu.banker.logic.GameEngine;
+import kz.iitu.banker.logic.KeyBindings;
+import kz.iitu.banker.ui.DesktopView;
+import kz.iitu.banker.ui.Fonts;
+
+/** Точка входа: открывает базу SQLite, создаёт движок и «монитор» с рабочим столом. */
+public class Main extends Application {
+    private Database db;
+
+    @Override
+    public void start(Stage stage) {
+        Fonts.load();
+        db = new Database("banker.db");
+        SettingsDao settings = new SettingsDao(db);
+        KeyBindings keys = new KeyBindings(settings);
+        GameEngine engine = new GameEngine(db);
+        DesktopView desktop = new DesktopView(engine, settings, keys);
+
+        StackPane root = new StackPane(new Group(desktop));
+        root.setStyle("-fx-background-color: #05050e;");
+        DoubleBinding scale = Bindings.createDoubleBinding(
+                () -> Math.min(root.getWidth() / DesktopView.W, root.getHeight() / DesktopView.H),
+                root.widthProperty(), root.heightProperty());
+        desktop.scaleXProperty().bind(scale);
+        desktop.scaleYProperty().bind(scale);
+
+        Scene scene = new Scene(root, DesktopView.W, DesktopView.H);
+        scene.getStylesheets().add(getClass().getResource("/css/style.css").toExternalForm());
+        desktop.attach(scene);
+
+        stage.setTitle("Банкир - тестовая версия");
+        stage.setMinWidth(960);
+        stage.setMinHeight(540);
+        stage.setScene(scene);
+        stage.show();
+        desktop.showIntro();
+    }
+
+    @Override
+    public void stop() {
+        if (db != null) db.close();
+    }
+
+    public static void main(String[] args) {
+        launch(args);
+    }
+}

@@ -1,0 +1,216 @@
+/* ===== Тема: светлая по умолчанию, класс .dark на корне включает тёмную ===== */
+.root {
+    -c-window: #e6e0c8;
+    -c-panel: #f7f3e3;
+    -c-panel2: #d6cfb2;
+    -c-text: #1b1b2f;
+    -c-muted: #6b6b80;
+    -c-border: #141428;
+    -c-title: #25407a;
+    -c-btn: #f4efdb;
+    -c-btn-hover: #ffffff;
+    -c-accent: #2f6fdb;
+    -c-good: #2e9e4a;
+    -c-bad: #d6453d;
+    -c-warn: #d98e04;
+    -c-select: #bcd4ff;
+    -c-task: #2b2b4a;
+    -fx-font-family: "Press Start 2P", "Monospaced";
+    -fx-font-size: 10px;
+}
+
+.root.dark {
+    -c-window: #2b2e45;
+    -c-panel: #1f2236;
+    -c-panel2: #353a58;
+    -c-text: #e8e8f4;
+    -c-muted: #9a9ab8;
+    -c-border: #05050e;
+    -c-title: #4a2f8a;
+    -c-btn: #3b4066;
+    -c-btn-hover: #4d5486;
+    -c-select: #3d4f8f;
+    -c-task: #0f1020;
+}
+
+.label { -fx-text-fill: -c-text; -fx-line-spacing: 3px; }
+.tiny { -fx-font-size: 8px; }
+.h1 { -fx-font-size: 16px; }
+.h2 { -fx-font-size: 12px; }
+.muted { -fx-text-fill: -c-muted; }
+.good-text { -fx-text-fill: -c-good; }
+.bad-text { -fx-text-fill: -c-bad; }
+.warn-text { -fx-text-fill: -c-warn; }
+.accent-text { -fx-text-fill: -c-accent; }
+
+/* ===== окна ===== */
+.pixel-window {
+    -fx-background-color: -c-border, -c-window;
+    -fx-background-insets: 0, 3;
+    -fx-padding: 3;
+    -fx-effect: dropshadow(one-pass-box, rgba(0,0,0,0.45), 0, 0, 6, 6);
+}
+.title-bar {
+    -fx-background-color: -c-title;
+    -fx-padding: 6 6 6 10;
+    -fx-alignment: center-left;
+}
+.title-text { -fx-text-fill: white; -fx-font-size: 10px; }
+.win-close {
+    -fx-background-color: -c-border, -c-bad;
+    -fx-background-insets: 0, 2;
+    -fx-background-radius: 0;
+    -fx-text-fill: white;
+    -fx-padding: 3 8;
+    -fx-cursor: hand;
+    -fx-font-size: 10px;
+}
+.win-close:hover { -fx-background-color: -c-border, derive(-c-bad, 25%); }
+
+.panel {
+    -fx-background-color: -c-border, -c-panel;
+    -fx-background-insets: 0, 2;
+    -fx-padding: 8;
+}
+.panel-flat {
+    -fx-background-color: -c-panel2;
+    -fx-padding: 6;
+}
+
+/* ===== кнопки ===== */
+.pixel-button {
+    -fx-background-color: -c-border, -c-btn;
+    -fx-background-insets: 0, 3;
+    -fx-background-radius: 0;
+    -fx-text-fill: -c-text;
+    -fx-padding: 8 12;
+    -fx-cursor: hand;
+    -fx-font-size: 10px;
+}
+.pixel-button:hover { -fx-background-color: -c-border, -c-btn-hover; }
+.pixel-button:pressed { -fx-translate-y: 2; }
+.pixel-button:disabled { -fx-opacity: 0.4; }
+.pixel-button.active { -fx-background-color: -c-border, -c-select; }
+.btn-good { -fx-background-color: -c-border, -c-good; -fx-text-fill: white; }
+.btn-good:hover { -fx-background-color: -c-border, derive(-c-good, 22%); }
+.btn-bad { -fx-background-color: -c-border, -c-bad; -fx-text-fill: white; }
+.btn-bad:hover { -fx-background-color: -c-border, derive(-c-bad, 22%); }
+.btn-accent { -fx-background-color: -c-border, -c-accent; -fx-text-fill: white; }
+.btn-accent:hover { -fx-background-color: -c-border, derive(-c-accent, 22%); }
+
+/* ===== панель задач и меню ===== */
+.taskbar {
+    -fx-background-color: -c-border, -c-task;
+    -fx-background-insets: 0, 3 0 0 0;
+    -fx-padding: 6 8 3 8;
+    -fx-alignment: center-left;
+}
+.task-text { -fx-text-fill: #f0f0ff; -fx-font-size: 9px; }
+.task-button {
+    -fx-background-color: #000000, #3d3d66;
+    -fx-background-insets: 0, 2;
+    -fx-background-radius: 0;
+    -fx-text-fill: white;
+    -fx-padding: 5 10;
+    -fx-cursor: hand;
+    -fx-font-size: 9px;
+}
+.task-button:hover { -fx-background-color: #000000, #55558a; }
+.start-button {
+    -fx-background-color: #000000, #2f9e4a;
+    -fx-background-insets: 0, 2;
+    -fx-background-radius: 0;
+    -fx-text-fill: white;
+    -fx-padding: 5 12;
+    -fx-cursor: hand;
+    -fx-font-size: 10px;
+}
+.start-button:hover { -fx-background-color: #000000, #3fbe5e; }
+.start-menu {
+    -fx-background-color: -c-border, -c-window;
+    -fx-background-insets: 0, 3;
+    -fx-padding: 8;
+    -fx-effect: dropshadow(one-pass-box, rgba(0,0,0,0.45), 0, 0, 5, -5);
+}
+.menu-item {
+    -fx-background-color: transparent;
+    -fx-background-radius: 0;
+    -fx-text-fill: -c-text;
+    -fx-padding: 9 10;
+    -fx-alignment: center-left;
+    -fx-cursor: hand;
+    -fx-font-size: 10px;
+}
+.menu-item:hover { -fx-background-color: -c-title; -fx-text-fill: white; }
+
+.desktop-icon-label { -fx-text-fill: white; -fx-font-size: 8px; -fx-effect: dropshadow(one-pass-box, black, 0, 0, 1, 1); }
+.desktop-icon { -fx-cursor: hand; -fx-padding: 6 2 6 2; }
+.desktop-icon:hover { -fx-background-color: rgba(255,255,255,0.22); }
+.badge { -fx-background-color: #d6453d; -fx-text-fill: white; -fx-font-size: 8px; -fx-padding: 2 4; }
+
+/* ===== заявки ===== */
+.queue-card {
+    -fx-background-color: -c-border, -c-panel;
+    -fx-background-insets: 0, 2;
+    -fx-padding: 5;
+    -fx-alignment: center;
+    -fx-cursor: hand;
+    -fx-min-width: 92;
+    -fx-pref-width: 92;
+}
+.queue-card:hover { -fx-background-color: -c-border, -c-btn-hover; }
+.queue-card.selected { -fx-background-color: -c-border, -c-select; }
+.queue-card.vip { -fx-background-color: #b8860b, -c-panel; }
+.queue-card.vip.selected { -fx-background-color: #b8860b, -c-select; }
+.vip-badge { -fx-background-color: #f5c518; -fx-text-fill: #3a2a00; -fx-font-size: 8px; -fx-padding: 2 6; }
+
+/* ===== документы: бумага всегда светлая ===== */
+.paper {
+    -fx-background-color: #141428, #fffdf0;
+    -fx-background-insets: 0, 2;
+    -fx-padding: 10;
+}
+.paper .label { -fx-text-fill: #1b1b2f; }
+.paper .muted { -fx-text-fill: #77778f; }
+.paper .good-text { -fx-text-fill: #2e8a43; }
+.paper .bad-text { -fx-text-fill: #c0362e; }
+.paper .warn-text { -fx-text-fill: #b8700a; }
+.paper .accent-text { -fx-text-fill: #2f5fb8; }
+.paper-head { -fx-background-color: #25407a; -fx-padding: 6 8; }
+.paper-head .label { -fx-text-fill: white; }
+.row-odd { -fx-background-color: rgba(0,0,0,0.06); }
+.stamp {
+    -fx-border-color: #c0362e;
+    -fx-border-width: 3;
+    -fx-padding: 6 8;
+    -fx-alignment: center;
+}
+.stamp .label { -fx-text-fill: #c0362e; }
+
+/* ===== мессенджер ===== */
+.contact { -fx-background-color: transparent; -fx-padding: 6; -fx-cursor: hand; -fx-alignment: center-left; }
+.contact:hover { -fx-background-color: -c-btn-hover; }
+.contact.selected { -fx-background-color: -c-select; }
+.bubble {
+    -fx-background-color: -c-border, -c-panel;
+    -fx-background-insets: 0, 2;
+    -fx-padding: 8;
+}
+.rep-track { -fx-background-color: -c-border; -fx-padding: 2; }
+.rep-fill-high { -fx-background-color: -c-good; }
+.rep-fill-mid { -fx-background-color: -c-warn; }
+.rep-fill-low { -fx-background-color: -c-bad; }
+
+/* ===== прокрутка ===== */
+.scroll-pane { -fx-background-color: transparent; -fx-background-insets: 0; -fx-padding: 0; }
+.scroll-pane > .viewport { -fx-background-color: transparent; }
+.scroll-pane > .corner { -fx-background-color: transparent; }
+.scroll-bar { -fx-background-color: transparent; -fx-padding: 0; }
+.scroll-bar:vertical { -fx-pref-width: 10; }
+.scroll-bar > .track, .scroll-bar > .track-background { -fx-background-color: -c-panel2; -fx-background-radius: 0; -fx-border-width: 0; }
+.scroll-bar > .thumb { -fx-background-color: -c-border; -fx-background-radius: 0; -fx-background-insets: 0; }
+.scroll-bar > .increment-button, .scroll-bar > .decrement-button { -fx-padding: 0; -fx-pref-height: 0; -fx-pref-width: 0; -fx-opacity: 0; }
+.scroll-bar > .increment-button > .increment-arrow, .scroll-bar > .decrement-button > .decrement-arrow { -fx-padding: 0; }
+
+/* ===== диалоги ===== */
+.dim { -fx-background-color: rgba(8, 8, 24, 0.62); }
