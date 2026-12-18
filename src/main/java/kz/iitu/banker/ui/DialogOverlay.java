@@ -6,6 +6,7 @@ import javafx.animation.KeyValue;
 import javafx.animation.Timeline;
 import javafx.geometry.Insets;
 import javafx.geometry.Pos;
+import javafx.scene.Node;
 import javafx.scene.control.Button;
 import javafx.scene.control.Label;
 import javafx.scene.layout.HBox;
@@ -16,14 +17,16 @@ import javafx.util.Duration;
 
 import java.util.List;
 
-/** Затемнение экрана и диалог по центру (приветствие, итоги дня, финал). */
+/** Затемнение экрана и диалог по центру (приветствие, итоги дня, финал, подтверждения). */
 public final class DialogOverlay extends StackPane {
     private final Pane layer;
+    private boolean dismissed;
 
-    private DialogOverlay(Pane layer, String title, List<String> lines, String b1, Runnable a1, String b2, Runnable a2) {
+    private DialogOverlay(Pane layer, String title, Node header, List<String> lines,
+                          String b1, Runnable a1, String b2, Runnable a2) {
         this.layer = layer;
         getStyleClass().add("dim");
-        setPrefSize(1280, 720);
+        setPrefSize(DesktopView.W, DesktopView.H);
 
         VBox box = new VBox(0);
         box.getStyleClass().add("pixel-window");
@@ -36,11 +39,18 @@ public final class DialogOverlay extends StackPane {
         bar.getStyleClass().add("title-bar");
 
         VBox body = new VBox(12);
+        body.getStyleClass().add("dialog-body");
         body.setPadding(new Insets(18));
+        if (header != null) {
+            VBox.setMargin(header, new Insets(0, 0, 4, 0));
+            body.getChildren().add(header);
+            body.setAlignment(Pos.TOP_CENTER);
+        }
         for (String line : lines) {
             Label l = new Label(line);
+            l.getStyleClass().add("body-text");
             l.setWrapText(true);
-            l.setMaxWidth(550);
+            l.setMaxWidth(Double.MAX_VALUE);
             body.getChildren().add(l);
         }
         HBox buttons = new HBox(12);
@@ -53,9 +63,9 @@ public final class DialogOverlay extends StackPane {
         getChildren().add(box);
 
         setOpacity(0);
-        box.setScaleX(0.9);
-        box.setScaleY(0.9);
-        new Timeline(new KeyFrame(Duration.millis(PixelWindow.animations ? 260 : 1),
+        box.setScaleX(0.92);
+        box.setScaleY(0.92);
+        new Timeline(new KeyFrame(Duration.millis(PixelWindow.animations ? 240 : 1),
                 new KeyValue(opacityProperty(), 1, Interpolator.EASE_OUT),
                 new KeyValue(box.scaleXProperty(), 1, Interpolator.EASE_OUT),
                 new KeyValue(box.scaleYProperty(), 1, Interpolator.EASE_OUT))).play();
@@ -64,12 +74,16 @@ public final class DialogOverlay extends StackPane {
     private Button button(String text, Runnable action, String extraClass) {
         Button b = new Button(text);
         b.getStyleClass().addAll("pixel-button", extraClass);
+        b.setFocusTraversable(false);
         b.setOnAction(e -> dismiss(action));
         return b;
     }
 
     private void dismiss(Runnable after) {
-        Timeline t = new Timeline(new KeyFrame(Duration.millis(PixelWindow.animations ? 180 : 1),
+        if (dismissed) return; // двойной клик не должен запускать действие дважды
+        dismissed = true;
+        setMouseTransparent(false);
+        Timeline t = new Timeline(new KeyFrame(Duration.millis(PixelWindow.animations ? 160 : 1),
                 new KeyValue(opacityProperty(), 0, Interpolator.EASE_IN)));
         t.setOnFinished(e -> {
             layer.getChildren().remove(this);
@@ -78,11 +92,16 @@ public final class DialogOverlay extends StackPane {
         t.play();
     }
 
+    public static void show(Pane layer, String title, Node header, List<String> lines,
+                            String b1, Runnable a1, String b2, Runnable a2) {
+        layer.getChildren().add(new DialogOverlay(layer, title, header, lines, b1, a1, b2, a2));
+    }
+
     public static void show(Pane layer, String title, List<String> lines, String b1, Runnable a1, String b2, Runnable a2) {
-        layer.getChildren().add(new DialogOverlay(layer, title, lines, b1, a1, b2, a2));
+        show(layer, title, null, lines, b1, a1, b2, a2);
     }
 
     public static void show(Pane layer, String title, List<String> lines, String b1, Runnable a1) {
-        show(layer, title, lines, b1, a1, null, null);
+        show(layer, title, null, lines, b1, a1, null, null);
     }
 }

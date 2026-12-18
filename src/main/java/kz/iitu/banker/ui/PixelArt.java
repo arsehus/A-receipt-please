@@ -92,6 +92,30 @@ public final class PixelArt {
             "..kkBBBBkk..",
             "....kkkk...."};
 
+    public static final String[] STATS = {
+            "............",
+            "............",
+            ".kkkkkkkkkk.",
+            ".kWWWWWWWWk.",
+            ".kWWWWWRWWk.",
+            ".kWWBWWRWWk.",
+            ".kWWBWgRWWk.",
+            ".kWBBWgRWWk.",
+            ".kWBBWgRWWk.",
+            ".kkkkkkkkkk.",
+            "...kDDDDk...",
+            "............"};
+
+    public static final String[] LOCK = {
+            "..kkkk..",
+            ".kDDDDk.",
+            ".kD..Dk.",
+            "kkkkkkkk",
+            "kYYYYYYk",
+            "kYYkkYYk",
+            "kYYkkYYk",
+            "kkkkkkkk"};
+
     public static final String[] LOGO = {
             "RRR.ggg",
             "RRR.ggg",

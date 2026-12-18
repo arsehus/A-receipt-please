@@ -150,7 +150,7 @@ public final class MessengerWindow extends PixelWindow {
         text.setWrapText(true);
         text.setMaxWidth(340);
         text.getStyleClass().add("tiny");
-        text.setStyle("-fx-font-size: 9px;");
+        text.setStyle("-fx-font-size: 12px;");
         VBox b = new VBox(5, head, text);
         b.getStyleClass().add("bubble");
         b.setMaxWidth(370);
