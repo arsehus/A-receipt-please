@@ -4,36 +4,68 @@ import javafx.geometry.Insets;
 import javafx.scene.control.Label;
 import javafx.scene.control.ScrollPane;
 import javafx.scene.layout.VBox;
+import kz.iitu.banker.logic.GameEngine;
 
-/** «О игре»: краткая инструкция и версия. */
+/**
+ * «О игре»: одно окно с одной областью прокрутки (она появляется, только если текста больше, чем помещается).
+ * Никаких вложенных панелей и вторых полос прокрутки.
+ */
 public final class AboutWindow extends PixelWindow {
     public AboutWindow() {
-        super("О игре", 500, 420);
-        VBox box = new VBox(10);
-        box.setPadding(new Insets(12));
-        Label title = new Label("БАНКИР  v0.1 (тест)");
-        title.getStyleClass().add("h2");
-        box.getChildren().add(title);
-        String[] lines = {
-                "Ты - сотрудник кредитного отдела «Алтын Банка». За 30 рабочих дней нужно разбирать заявки на кредиты и рассрочки.",
-                "Сверяй выписку и документы клиента с приказами. Честных одобряй, остальным отказывай.",
-                "Кредит возвращается не сразу: через несколько игровых часов шеф и коллеги сообщат, вернул клиент деньги или нет. От этого зависит репутация.",
-                "Репутация определяет, как с тобой говорят в мессенджере: от уважения до насмешек.",
-                "Каждые несколько дней приходят новые приказы и новые документы.",
-                "VIP-клиенты (с золотой короной) - единственные, кто влияет на капитал банка.",
-                "Один день = 10 минут реального времени (рабочий день 9:00-19:00).",
-                "Шрифт Press Start 2P (лицензия SIL OFL). Горячие клавиши можно изменить в окне «Управление»."};
-        for (String s : lines) {
-            Label l = new Label(s);
-            l.setWrapText(true);
-            l.getStyleClass().add("tiny");
-            l.setStyle("-fx-font-size: 9px;");
-            box.getChildren().add(l);
-        }
-        ScrollPane sp = new ScrollPane(box);
-        sp.setFitToWidth(true);
-        VBox panel = new VBox(sp);
-        panel.getStyleClass().add("panel");
-        setCenter(panel);
+        super("О игре", 640, 520);
+
+        int minutes = GameEngine.DAY_SECONDS / 60;
+        VBox content = new VBox(8);
+        content.getStyleClass().add("about-content");
+        content.setPadding(new Insets(22, 28, 24, 28));
+
+        Label title = new Label("A receipt, please");
+        title.getStyleClass().add("h1");
+        Label sub = new Label("Рабочая версия в разработке. Вдохновлена игрой Papers, Please.");
+        sub.getStyleClass().addAll("body-text", "muted");
+        sub.setWrapText(true);
+        content.getChildren().addAll(title, sub);
+
+        section(content, "Кто ты в игре",
+                "Ты сотрудник кредитного отдела «Алтын Банка». За 30 рабочих дней нужно разбирать заявки на кредиты "
+                        + "и рассрочки: изучать данные клиента, открывать документы и сверять их с приказами руководства.");
+        section(content, "Как принимать решения",
+                "Честных клиентов одобряй, нарушителям отказывай. Выписка, справка о доходе и удостоверение "
+                        + "открываются кнопками в окне «Заявки» по мере того, как в банке появляются новые документы и приказы.");
+        section(content, "Репутация и деньги",
+                "Кредит возвращается не сразу: через несколько игровых часов шеф и коллеги сообщат, вернул клиент "
+                        + "деньги или нет. От результата зависит репутация, а от репутации - тон разговора в мессенджере. "
+                        + "Капитал банка меняется только из-за VIP-клиентов, их легко узнать по золотой короне.");
+        section(content, "Время и пауза",
+                "Один рабочий день длится " + minutes + " минут реального времени (с 9:00 до 19:00). Кнопка с двумя "
+                        + "вертикальными полосками на панели задач ставит игру на паузу, а треугольник возобновляет её. "
+                        + "Во время паузы время стоит, а доступны только меню «Пуск» и настройки.");
+        section(content, "Управление",
+                "Горячие клавиши можно посмотреть и изменить в окне «Управление» на рабочем столе. "
+                        + "Тему оформления и анимации окон меняют в настройках (меню «Пуск»).");
+
+        Label credits = new Label("Шрифт заголовков Press Start 2P, лицензия SIL Open Font License 1.1.");
+        credits.getStyleClass().addAll("body-text", "muted");
+        credits.setWrapText(true);
+        VBox.setMargin(credits, new Insets(10, 0, 0, 0));
+        content.getChildren().add(credits);
+
+        ScrollPane scroll = new ScrollPane(content);
+        scroll.getStyleClass().add("about-scroll");
+        scroll.setFitToWidth(true);
+        scroll.setHbarPolicy(ScrollPane.ScrollBarPolicy.NEVER);
+        scroll.setVbarPolicy(ScrollPane.ScrollBarPolicy.AS_NEEDED);
+        setCenter(scroll);
+    }
+
+    private static void section(VBox parent, String heading, String text) {
+        Label h = new Label(heading);
+        h.getStyleClass().add("about-heading");
+        VBox.setMargin(h, new Insets(10, 0, 0, 0));
+        Label body = new Label(text);
+        body.getStyleClass().add("body-text");
+        body.setWrapText(true);
+        body.setMaxWidth(Double.MAX_VALUE);
+        parent.getChildren().addAll(h, body);
     }
 }

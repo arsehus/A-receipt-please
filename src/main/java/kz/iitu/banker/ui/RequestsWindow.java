@@ -189,7 +189,7 @@ public final class RequestsWindow extends PixelWindow {
             if (!engine.isUnlocked(kind)) continue;
             Button b = new Button(kind.shortLabel() + hint(kindAction(kind)));
             b.getStyleClass().add("pixel-button");
-            b.setStyle("-fx-font-size: 8px; -fx-padding: 7 8;");
+            b.setStyle("-fx-font-size: 11px; -fx-padding: 6 8;");
             b.setFocusTraversable(false);
             b.setOnAction(e -> host.toggleDocument(kind, b));
             docButtons.put(kind, b);

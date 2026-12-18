@@ -49,7 +49,7 @@ public class PixelWindow extends BorderPane {
         titleLabel.getStyleClass().add("title-text");
         Region spacer = new Region();
         HBox.setHgrow(spacer, Priority.ALWAYS);
-        Button close = new Button("X");
+        Button close = new Button("\u00D7");
         close.getStyleClass().add("win-close");
         close.setFocusTraversable(false);
         close.setOnAction(e -> close());
@@ -93,6 +93,7 @@ public class PixelWindow extends BorderPane {
         stopAnimation();
         this.layer = target;
         closing = false;
+        setMouseTransparent(false);
         if (!target.getChildren().contains(this)) target.getChildren().add(this);
         setLayoutX(x);
         setLayoutY(y);
@@ -125,7 +126,7 @@ public class PixelWindow extends BorderPane {
         setScaleY(startScale);
         setTranslateX(tx);
         setTranslateY(ty);
-        Timeline t = new Timeline(new KeyFrame(Duration.millis(300),
+        Timeline t = new Timeline(new KeyFrame(Duration.millis(220),
                 new KeyValue(opacityProperty(), 1, Interpolator.EASE_OUT),
                 new KeyValue(scaleXProperty(), 1, Interpolator.EASE_OUT),
                 new KeyValue(scaleYProperty(), 1, Interpolator.EASE_OUT),
@@ -140,12 +141,14 @@ public class PixelWindow extends BorderPane {
         if (!isShown()) return;
         stopAnimation();
         closing = true;
+        setMouseTransparent(true);
         for (Runnable r : new java.util.ArrayList<>(hiddenHooks)) r.run();
         Runnable finish = () -> {
             if (layer != null) layer.getChildren().remove(this);
             shown = false;
             closing = false;
             current = null;
+            setMouseTransparent(false);
             resetVisuals();
         };
         if (!animations) {
@@ -160,7 +163,7 @@ public class PixelWindow extends BorderPane {
             ty = originY - (getLayoutY() + getPrefHeight() / 2);
             scale = 0.12;
         }
-        Timeline t = new Timeline(new KeyFrame(Duration.millis(220),
+        Timeline t = new Timeline(new KeyFrame(Duration.millis(160),
                 new KeyValue(opacityProperty(), 0, Interpolator.EASE_IN),
                 new KeyValue(scaleXProperty(), scale, Interpolator.EASE_IN),
                 new KeyValue(scaleYProperty(), scale, Interpolator.EASE_IN),

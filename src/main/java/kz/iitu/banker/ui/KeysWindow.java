@@ -42,7 +42,7 @@ public final class KeysWindow extends PixelWindow {
             HBox.setHgrow(spacer, Priority.ALWAYS);
             Button b = new Button();
             b.getStyleClass().add("pixel-button");
-            b.setStyle("-fx-font-size: 9px; -fx-padding: 6 10;");
+            b.setStyle("-fx-font-size: 11px; -fx-padding: 5 10;");
             b.setPrefWidth(130);
             b.setFocusTraversable(false);
             b.setOnAction(e -> startCapture(a));

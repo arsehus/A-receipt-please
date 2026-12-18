@@ -39,7 +39,9 @@ public class Main extends Application {
         scene.getStylesheets().add(getClass().getResource("/css/style.css").toExternalForm());
         desktop.attach(scene);
 
-        stage.setTitle("Банкир - тестовая версия");
+        stage.setTitle("A receipt, please");
+        javafx.scene.image.Image appIcon = kz.iitu.banker.ui.Assets.image("app_icon");
+        if (appIcon != null) stage.getIcons().add(appIcon);
         stage.setMinWidth(960);
         stage.setMinHeight(540);
         stage.setScene(scene);

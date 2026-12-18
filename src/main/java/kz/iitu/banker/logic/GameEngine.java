@@ -69,6 +69,8 @@ public final class GameEngine {
     private final LongProperty capital = new SimpleLongProperty(START_CAPITAL);
     private final BooleanProperty paused = new SimpleBooleanProperty(false);
     private final BooleanProperty running = new SimpleBooleanProperty(false);
+    /** Сколько рабочих дней уже полностью завершено в текущей партии (нужно, чтобы открыть статистику). */
+    private final IntegerProperty completedDays = new SimpleIntegerProperty(0);
     private final ObservableList<Client> queue = FXCollections.observableArrayList();
     private final ObjectProperty<Client> selected = new SimpleObjectProperty<>();
     private final ObservableList<ChatMessage> messages = FXCollections.observableArrayList();
@@ -112,6 +114,7 @@ public final class GameEngine {
         reputation.set(START_REPUTATION);
         capital.set(START_CAPITAL);
         paused.set(false);
+        completedDays.set(0);
         totalTick = 0;
         tServed = tApproved = tDenied = tCorrect = tRepaid = tDefaulted = 0;
         startDay();
@@ -182,6 +185,7 @@ public final class GameEngine {
     private void endDay() {
         clock.stop();
         running.set(false);
+        completedDays.set(Math.max(completedDays.get(), day.get()));
         notServed = queue.size();
         if (notServed > 0) {
             post(Sender.BOSS, script.line(Sender.BOSS, ChatScript.Event.QUEUE_LEFT, tier(), vars("n", String.valueOf(notServed))));
@@ -387,6 +391,9 @@ public final class GameEngine {
     public LongProperty capitalProperty() { return capital; }
     public BooleanProperty pausedProperty() { return paused; }
     public BooleanProperty runningProperty() { return running; }
+    public IntegerProperty completedDaysProperty() { return completedDays; }
+    /** Тикают ли сейчас игровые часы (для проверки паузы). */
+    public boolean isClockRunning() { return clock.getStatus() == Animation.Status.RUNNING; }
     public ObservableList<Client> queue() { return queue; }
     public ObjectProperty<Client> selectedProperty() { return selected; }
     public ObservableList<ChatMessage> messages() { return messages; }
