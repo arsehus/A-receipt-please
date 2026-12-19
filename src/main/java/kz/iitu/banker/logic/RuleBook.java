@@ -91,9 +91,16 @@ public final class RuleBook {
     /** Причины, по которым клиенту следовало бы отказать (только по действующим приказам). */
     public List<String> violations(Client client, RuleContext ctx) {
         List<String> list = new ArrayList<>();
+        for (Violation v : violationsDetailed(client, ctx)) list.add(v.reason());
+        return list;
+    }
+
+    /** То же, но с номерами нарушенных приказов (нужны для модели риска и архива). */
+    public List<Violation> violationsDetailed(Client client, RuleContext ctx) {
+        List<Violation> list = new ArrayList<>();
         for (Rule r : active(ctx.day())) {
             String v = r.violation(client, ctx);
-            if (v != null) list.add(v);
+            if (v != null) list.add(new Violation(r.id(), v));
         }
         return list;
     }

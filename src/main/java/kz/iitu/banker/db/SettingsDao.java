@@ -13,6 +13,12 @@ public final class SettingsDao {
     }
 
     public String get(String key, String def) {
+        synchronized (db) {
+            return getLocked(key, def);
+        }
+    }
+
+    private String getLocked(String key, String def) {
         try (PreparedStatement ps = db.connection().prepareStatement("SELECT v FROM setting WHERE k = ?")) {
             ps.setString(1, key);
             try (ResultSet rs = ps.executeQuery()) {
@@ -28,6 +34,12 @@ public final class SettingsDao {
     }
 
     public void put(String key, String value) {
+        synchronized (db) {
+            putLocked(key, value);
+        }
+    }
+
+    private void putLocked(String key, String value) {
         try (PreparedStatement ps = db.connection().prepareStatement(
                 "INSERT INTO setting(k, v) VALUES(?, ?) ON CONFLICT(k) DO UPDATE SET v = excluded.v")) {
             ps.setString(1, key);
