@@ -20,13 +20,6 @@ public final class ParamDao {
 
     public List<Param> all(String category) {
         List<Param> list = new ArrayList<>();
-        synchronized (db) {
-            queryAll(category, list);
-        }
-        return list;
-    }
-
-    private void queryAll(String category, List<Param> list) {
         try (PreparedStatement ps = db.connection().prepareStatement(
                 "SELECT category, value, num1, num2, tag FROM param WHERE category = ? ORDER BY id")) {
             ps.setString(1, category);
@@ -38,18 +31,12 @@ public final class ParamDao {
         } catch (SQLException e) {
             throw new IllegalStateException(e);
         }
+        return list;
     }
 
     /** Значения, которые выпадали у последних клиентов. */
     public Set<String> recent(String category, int limit) {
         Set<String> set = new HashSet<>();
-        synchronized (db) {
-            queryRecent(category, limit, set);
-        }
-        return set;
-    }
-
-    private void queryRecent(String category, int limit, Set<String> set) {
         try (PreparedStatement ps = db.connection().prepareStatement(
                 "SELECT value FROM recent_param WHERE category = ? ORDER BY id DESC LIMIT ?")) {
             ps.setString(1, category);
@@ -60,6 +47,7 @@ public final class ParamDao {
         } catch (SQLException e) {
             throw new IllegalStateException(e);
         }
+        return set;
     }
 
     /** Случайный параметр, которого не было у последних {@code window} клиентов. */
@@ -73,12 +61,6 @@ public final class ParamDao {
     }
 
     public void markUsed(String category, String value) {
-        synchronized (db) {
-            markUsedLocked(category, value);
-        }
-    }
-
-    private void markUsedLocked(String category, String value) {
         try (PreparedStatement ins = db.connection().prepareStatement(
                 "INSERT INTO recent_param(category, value) VALUES(?, ?)");
              PreparedStatement trim = db.connection().prepareStatement(

@@ -5,9 +5,8 @@ import java.util.ArrayList;
 import java.util.List;
 
 /**
- * Клиент банка за окошком. Все параметры собираются генератором из справочников и согласованных формул.
- * Активная заявка хранится в таблицах client/txn; после решения снимок уходит в архив application,
- * а временная строка и выписка удаляются.
+ * Клиент банка за окошком. Все параметры собираются генератором из случайных значений,
+ * а после обработки заявки запись удаляется из БД (данные «обнуляются»).
  */
 public class Client {
     private long id;
@@ -29,10 +28,6 @@ public class Client {
     private int avatarSeed;
     private int overdueCount;
     private int casinoCount;
-    /** Ежемесячный платёж по уже существующему кредиту (виден в выписке); 0, если долгов нет. */
-    private long existingDebtPayment;
-    /** Скрытая правда о клиенте: игроку не показывается, заполняется генератором. */
-    private ClientTruth truth;
 
     // документы
     private long certIncome;
@@ -112,10 +107,6 @@ public class Client {
     public void setOverdueCount(int overdueCount) { this.overdueCount = overdueCount; }
     public int getCasinoCount() { return casinoCount; }
     public void setCasinoCount(int casinoCount) { this.casinoCount = casinoCount; }
-    public long getExistingDebtPayment() { return existingDebtPayment; }
-    public void setExistingDebtPayment(long existingDebtPayment) { this.existingDebtPayment = existingDebtPayment; }
-    public ClientTruth getTruth() { return truth; }
-    public void setTruth(ClientTruth truth) { this.truth = truth; }
     public long getCertIncome() { return certIncome; }
     public void setCertIncome(long certIncome) { this.certIncome = certIncome; }
     public String getCertEmployer() { return certEmployer; }

@@ -1,9 +1,5 @@
 package kz.iitu.banker.ui;
 
-import javafx.animation.Interpolator;
-import javafx.animation.KeyFrame;
-import javafx.animation.KeyValue;
-import javafx.animation.Timeline;
 import javafx.collections.ListChangeListener;
 import javafx.collections.SetChangeListener;
 import javafx.geometry.Insets;
@@ -17,10 +13,7 @@ import javafx.scene.layout.HBox;
 import javafx.scene.layout.Priority;
 import javafx.scene.layout.StackPane;
 import javafx.scene.layout.VBox;
-import javafx.util.Duration;
-import kz.iitu.banker.logic.DecisionEvent;
 import kz.iitu.banker.logic.Fmt;
-import kz.iitu.banker.logic.GameConfig;
 import kz.iitu.banker.logic.GameEngine;
 import kz.iitu.banker.logic.KeyAction;
 import kz.iitu.banker.logic.KeyBindings;
@@ -31,34 +24,35 @@ import kz.iitu.banker.model.DocumentKind;
 import java.util.EnumMap;
 import java.util.Map;
 
-/** Главное окно геймплея: одна активная заявка, кнопки документов, приказы и решение. Очереди нет. */
+/** Главное окно геймплея: очередь клиентов, данные заявки, кнопки документов и решение. */
 public final class RequestsWindow extends PixelWindow {
     private final GameEngine engine;
     private final DocHost host;
     private final KeyBindings keys;
 
+    private final HBox queueStrip = new HBox(6);
     private final StackPane detailHolder = new StackPane();
     private final VBox ordersBox = new VBox(6);
-    private final Label emptyLabel = new Label();
-    /** Штамп «ОДОБРЕНО/ОТКАЗАНО» поверх карточки на время короткой анимации между заявками. */
-    private final Label stamp = new Label();
-    private Timeline stampAnim;
-    private Timeline cardAnim;
+    private final Label emptyLabel = new Label("Заявок пока нет.\n\nОжидайте следующего клиента...");
     private final Map<DocumentKind, Button> docButtons = new EnumMap<>(DocumentKind.class);
 
     public RequestsWindow(GameEngine engine, DocHost host, KeyBindings keys) {
-        super("Заявки клиентов", 660, 470);
+        super("Заявки клиентов", 660, 560);
         this.engine = engine;
         this.host = host;
         this.keys = keys;
 
+        // очередь
+        VBox queuePanel = new VBox(4);
+        queuePanel.getStyleClass().add("panel");
+        Label qTitle = new Label("ОЧЕРЕДЬ");
+        qTitle.getStyleClass().addAll("tiny", "muted");
+        queueStrip.setAlignment(Pos.CENTER_LEFT);
+        queueStrip.setMinHeight(74);
+        queuePanel.getChildren().addAll(qTitle, queueStrip);
+
         // данные клиента
         emptyLabel.setWrapText(true);
-        stamp.getStyleClass().add("decision-stamp");
-        stamp.setMouseTransparent(true);
-        stamp.setVisible(false);
-        stamp.setRotate(-10);
-        StackPane.setAlignment(stamp, Pos.CENTER);
         emptyLabel.setAlignment(Pos.CENTER);
         emptyLabel.getStyleClass().add("muted");
         detailHolder.setPrefWidth(394);
@@ -83,19 +77,23 @@ public final class RequestsWindow extends PixelWindow {
 
         HBox middle = new HBox(8, detailPanel, ordersPanel);
         VBox.setVgrow(middle, Priority.ALWAYS);
-        VBox root = new VBox(8, middle);
+        VBox root = new VBox(8, queuePanel, middle);
         root.setPadding(new Insets(8));
         setCenter(root);
 
-        engine.activeProperty().addListener((o, a, b) -> onActiveChanged(b));
-        engine.lastDecisionProperty().addListener((o, a, e) -> showStamp(e));
-        engine.runningProperty().addListener((o, a, b) -> {
-            if (!b) showClient(null);
+        engine.queue().addListener((ListChangeListener<Client>) c -> rebuildQueue());
+        engine.selectedProperty().addListener((o, a, b) -> {
+            rebuildQueue();
+            showClient(b);
         });
-        engine.dayProperty().addListener((o, a, b) -> rebuildOrders());
+        engine.dayProperty().addListener((o, a, b) -> {
+            rebuildOrders();
+            showClient(engine.selectedProperty().get());
+        });
         engine.stopList().addListener((ListChangeListener<String>) c -> rebuildOrders());
         host.openDocuments().addListener((SetChangeListener<DocumentKind>) c -> refreshDocButtons());
 
+        rebuildQueue();
         showClient(null);
         rebuildOrders();
     }
@@ -103,11 +101,11 @@ public final class RequestsWindow extends PixelWindow {
     // ------------------------------------------------------------------ действия
 
     public void approve() {
-        engine.decide(true);
+        engine.decide(engine.selectedProperty().get(), true);
     }
 
     public void deny() {
-        engine.decide(false);
+        engine.decide(engine.selectedProperty().get(), false);
     }
 
     public Node docAnchor(DocumentKind kind) {
@@ -117,63 +115,42 @@ public final class RequestsWindow extends PixelWindow {
 
     /** Перерисовать карточку (после смены раскладки клавиш). */
     public void refresh() {
-        showClient(engine.activeProperty().get());
+        showClient(engine.selectedProperty().get());
     }
 
-    // ------------------------------------------------------------------ смена заявки
+    // ------------------------------------------------------------------ очередь
 
-    private void onActiveChanged(Client next) {
-        if (next != null) {
-            showClient(next);
-            if (PixelWindow.animations && !detailHolder.getChildren().isEmpty()) {
-                Node card = detailHolder.getChildren().get(0);
-                if (cardAnim != null) cardAnim.stop();
-                card.setOpacity(0);
-                cardAnim = new Timeline(new KeyFrame(Duration.millis(160), new KeyValue(card.opacityProperty(), 1, Interpolator.EASE_OUT)));
-                cardAnim.play();
-            }
-        } else if (engine.isRunning()) {
-            // решение принято: прежняя карточка остаётся под штампом, пока готовится следующая заявка
-            for (Node n : detailHolder.getChildren()) if (n != stamp) n.setDisable(true);
-        } else {
-            showClient(null);
-        }
-    }
-
-    private void showStamp(DecisionEvent e) {
-        if (stampAnim != null) stampAnim.stop();
-        if (e == null || !PixelWindow.animations) {
-            stamp.setVisible(false);
+    private void rebuildQueue() {
+        queueStrip.getChildren().clear();
+        if (engine.queue().isEmpty()) {
+            Label l = new Label("пусто");
+            l.getStyleClass().addAll("tiny", "muted");
+            queueStrip.getChildren().add(l);
             return;
         }
-        stamp.setText(e.approved() ? "ОДОБРЕНО" : "ОТКАЗАНО");
-        stamp.getStyleClass().removeAll("stamp-approve", "stamp-deny");
-        stamp.getStyleClass().add(e.approved() ? "stamp-approve" : "stamp-deny");
-        stamp.setVisible(true);
-        stamp.setOpacity(0);
-        stamp.setScaleX(1.5);
-        stamp.setScaleY(1.5);
-        int total = GameConfig.DECISION_PAUSE_MS;
-        stampAnim = new Timeline(
-                new KeyFrame(Duration.millis(110),
-                        new KeyValue(stamp.opacityProperty(), 1, Interpolator.EASE_OUT),
-                        new KeyValue(stamp.scaleXProperty(), 1, Interpolator.EASE_OUT),
-                        new KeyValue(stamp.scaleYProperty(), 1, Interpolator.EASE_OUT)),
-                new KeyFrame(Duration.millis(total - 120), new KeyValue(stamp.opacityProperty(), 1)),
-                new KeyFrame(Duration.millis(total), new KeyValue(stamp.opacityProperty(), 0)));
-        stampAnim.setOnFinished(ev -> stamp.setVisible(false));
-        stampAnim.play();
+        for (Client c : engine.queue()) {
+            VBox card = new VBox(3);
+            card.getStyleClass().add("queue-card");
+            if (c == engine.selectedProperty().get()) card.getStyleClass().add("selected");
+            if (c.isVip()) card.getStyleClass().add("vip");
+            String surname = c.getFullName().split(" ")[0];
+            Label name = new Label(Fmt.shorten(surname, 9));
+            name.getStyleClass().add("tiny");
+            Label sum = new Label(Fmt.shortMoney(c.getAmount()));
+            sum.getStyleClass().addAll("tiny", "muted");
+            card.getChildren().addAll(new PixelAvatar(c.getAvatarSeed(), c.isFemale(), c.isVip(), 2), name, sum);
+            card.setOnMouseClicked(e -> engine.select(c));
+            queueStrip.getChildren().add(card);
+        }
     }
 
     // ------------------------------------------------------------------ карточка клиента
 
     private void showClient(Client c) {
+        detailHolder.getChildren().clear();
         docButtons.clear();
         if (c == null) {
-            emptyLabel.setText(engine.isRunning()
-                    ? "Подготовка следующей заявки..."
-                    : "Заявок нет.\n\nСмена не идёт.");
-            detailHolder.getChildren().setAll(emptyLabel, stamp);
+            detailHolder.getChildren().add(emptyLabel);
             return;
         }
         VBox box = new VBox(8);
@@ -181,11 +158,9 @@ public final class RequestsWindow extends PixelWindow {
         Label name = new Label(c.getFullName());
         name.getStyleClass().add("h2");
         name.setWrapText(true);
-        Label number = new Label("ЗАЯВКА № " + engine.applicationNumberProperty().get());
-        number.getStyleClass().addAll("tiny", "accent-text");
         Label ageLine = new Label("Родился: " + c.getBirthDate() + " (" + c.getAge() + ")");
         ageLine.getStyleClass().addAll("tiny", "muted");
-        VBox who = new VBox(6, number, name, ageLine);
+        VBox who = new VBox(6, name, ageLine);
         if (c.isVip()) {
             Label vip = new Label("VIP-КЛИЕНТ");
             vip.getStyleClass().add("vip-badge");
@@ -235,7 +210,7 @@ public final class RequestsWindow extends PixelWindow {
         HBox decision = new HBox(10, approve, deny);
 
         box.getChildren().addAll(header, info, product, docs, decision);
-        detailHolder.getChildren().setAll(box, stamp);
+        detailHolder.getChildren().add(box);
     }
 
     private KeyAction kindAction(DocumentKind kind) {

@@ -31,7 +31,7 @@ public final class Fmt {
         return (v / 1000) + "к";
     }
 
-    /** Игровое время: смена начинается в 09:00, дальше идут игровые минуты (см. GameConfig.WORK_DAY_MINUTES). */
+    /** Игровое время: смена начинается в 09:00, одна реальная секунда = одна игровая минута. */
     public static String clock(int minute) {
         return String.format("%02d:%02d", 9 + minute / 60, minute % 60);
     }

@@ -92,16 +92,12 @@ public final class ClientGenerator {
         boolean vip = rnd.nextDouble() < Difficulty.vipChance(day);
 
         Draft best = null;
-        List<Violation> violations = List.of();
         for (int attempt = 0; attempt < 30; attempt++) {
             Draft d = draft(day, today, stopList, stopNames, vip, wantBad, ctx);
-            List<Violation> found = rules.violationsDetailed(d.client, ctx);
+            boolean bad = !rules.violations(d.client, ctx).isEmpty();
             best = d;
-            violations = found;
-            if (found.isEmpty() != wantBad) break;
+            if (bad == wantBad) break;
         }
-        // скрытая правда: нарушения приказов, риск, вероятность возврата (игроку не показывается)
-        best.client.setTruth(RiskModel.assess(best.client, violations));
         // запоминаем выданные параметры: ближайшие клиенты их не получат
         if (!vip) params.markUsed("PROFESSION", best.profession.value());
         params.markUsed("STATE", best.state.value());
@@ -149,9 +145,6 @@ public final class ClientGenerator {
             c.setEmployer(list[rnd.nextInt(list.length)]);
         }
         c.setMonthlyIncome(income);
-        // существующий кредит: у «закредитованных» клиентов в выписке каждый месяц виден платёж по нему
-        boolean indebted = !vip && state.tag().equals("DEBT");
-        c.setExistingDebtPayment(indebted ? round((long) (income * (0.15 + 0.15 * rnd.nextDouble())), 1_000) : 0);
 
         // --- продукт: сумма и срок подбираются так, чтобы по умолчанию клиент был «чистым» ---
         ProductType product = vip ? ProductType.CREDIT : ProductType.valueOf(reason.tag());
@@ -217,15 +210,12 @@ public final class ClientGenerator {
         c.setBirthDate(Fmt.ddmmyyyy(birth));
     }
 
-    /**
-     * Подбирает срок и сумму так, чтобы новый платёж был не выше ~32% дохода, а вместе с уже существующим
-     * кредитом общая нагрузка не превышала 45% дохода.
-     */
+    /** Подбирает срок и сумму так, чтобы платёж был не выше ~32% дохода. */
     private void fitCleanProduct(Client c, long price, long income) {
         ProductType p = c.getProduct();
         int[] terms = p == ProductType.CREDIT ? new int[]{12, 24, 36, 48, 60} : new int[]{3, 6, 9, 12};
         int term = terms[rnd.nextInt(terms.length)];
-        double maxPay = Math.min(income * 0.32, income * 0.45 - c.getExistingDebtPayment());
+        double maxPay = income * 0.32;
         long maxAmount = (long) (maxPay * term / p.factor(term));
         // если не влезает — пробуем срок подлиннее
         for (int i = terms.length - 1; i >= 0 && Math.min(price, maxAmount) < 30_000; i--) {
@@ -320,9 +310,6 @@ public final class ClientGenerator {
             String desc = vip ? "Дивиденды " + Fmt.shorten(c.getEmployer(), 12) : "Зарплата " + Fmt.shorten(c.getEmployer(), 12);
             raws.add(new Raw(m, 3 + rnd.nextInt(5), desc, salary, TxKind.SALARY));
             raws.add(fixedExpense(m, life.tag(), income));
-            if (c.getExistingDebtPayment() > 0) {
-                raws.add(new Raw(m, 14, "Платёж по кредиту (другой банк)", -c.getExistingDebtPayment(), TxKind.EXPENSE));
-            }
             int n = 3 + rnd.nextInt(3);
             for (int i = 0; i < n; i++) {
                 long amt = round((long) (income * (0.02 + rnd.nextDouble() * 0.06)), 100);

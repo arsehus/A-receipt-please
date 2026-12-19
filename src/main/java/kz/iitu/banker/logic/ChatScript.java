@@ -15,7 +15,7 @@ import java.util.Random;
  * Тон шефа и коллег зависит от репутации игрока.
  */
 public final class ChatScript {
-    public enum Event { REPAID, DEFAULT, COMPLAINT, UNFINISHED, VIP_OK, VIP_BAD, VIP_DENIED, IDLE }
+    public enum Event { REPAID, DEFAULT, COMPLAINT, QUEUE_LEFT, VIP_OK, VIP_BAD, VIP_DENIED, IDLE }
 
     private final Map<String, String[]> lines = new HashMap<>();
     private final Random rnd;
@@ -89,8 +89,8 @@ public final class ChatScript {
         put(b, Event.COMPLAINT, ReputationTier.MID,
                 "Жалоба! Клиент {c} подходил по всем приказам, а ты отказал. Объяснительную мне на стол.",
                 "Клиент {c} жалуется: отказали без причины. Мне такое наверх нести не хочется.");
-        put(b, Event.UNFINISHED, ReputationTier.MID,
-                "Смена кончилась, а заявка клиента {c} так и осталась без решения. Человек ушёл ни с чем. Я такое наверх не понесу - оформляй сам.");
+        put(b, Event.QUEUE_LEFT, ReputationTier.MID,
+                "Очередь не разобрана: {n} чел. ушли недовольными. Я такое наверх не понесу - расхлёбывай сам.");
         put(b, Event.VIP_OK, ReputationTier.MID,
                 "VIP-клиент {c} вернул {a}. Банк в плюсе на {g}. Я, конечно, знал, что ты справишься. Это же я тебя учил.");
         put(b, Event.VIP_BAD, ReputationTier.MID,
@@ -105,7 +105,7 @@ public final class ChatScript {
         put(b, Event.IDLE, ReputationTier.MID,
                 "Я на планёрке. Если позвонит мой начальник - скажи, что я в кассе.",
                 "Мне некогда, возьми на себя мои звонки до обеда. Ты же старательный.",
-                "Составь за меня сводку по заявкам, потом занесёшь. Я проверю. Может быть.");
+                "Составь за меня сводку по очереди, потом занесёшь. Я проверю. Может быть.");
         put(b, Event.IDLE, ReputationTier.LOW,
                 "Раз репутация у тебя всё равно на нуле - возьми ещё и мои отчёты, хуже не будет.",
                 "Не вздумай больше ошибаться. И да, мои звонки теперь тоже на тебе.",
@@ -175,7 +175,7 @@ public final class ChatScript {
                 "Принёс пончики. Тебе оставил один. Не благодари, это взятка.",
                 "Если что, я за тебя горой. Пока ты в плюсе, конечно.");
         put(v, Event.IDLE, ReputationTier.MID,
-                "Видел, сколько на тебе заявок. Сочувствую. Хотя нет, не очень.",
+                "Видел твою очередь. Сочувствую. Хотя нет, не очень.",
                 "Шеф опять скинул тебе свою работу? Классика.");
         put(v, Event.IDLE, ReputationTier.LOW,
                 "Все говорят, что тебя скоро уволят. Я говорю: не скоро. Я оптимист.",

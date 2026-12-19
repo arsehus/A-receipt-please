@@ -29,7 +29,6 @@ import javafx.util.Duration;
 import kz.iitu.banker.db.SettingsDao;
 import kz.iitu.banker.logic.DaySummary;
 import kz.iitu.banker.logic.Fmt;
-import kz.iitu.banker.logic.GameConfig;
 import kz.iitu.banker.logic.GameEngine;
 import kz.iitu.banker.logic.KeyAction;
 import kz.iitu.banker.logic.KeyBindings;
@@ -133,13 +132,11 @@ public final class DesktopView extends Pane implements DocHost {
         getChildren().addAll(wallpaper, iconLayer, windowLayer, pauseLayer, taskbar, startMenu, settingsLayer, hintLayer, dialogLayer);
 
         // закрыть выписку и другие документы, когда клиент сменился
-        engine.activeProperty().addListener((o, a, b) -> closeDocuments());
+        engine.selectedProperty().addListener((o, a, b) -> closeDocuments());
         engine.runningProperty().addListener((o, a, b) -> {
             if (!b) closeDocuments();
         });
         engine.pausedProperty().addListener((o, a, b) -> showPause(b));
-        engine.setOnError(msg -> DialogOverlay.show(dialogLayer, "ОШИБКА БАЗЫ ДАННЫХ",
-                List.of(msg, "Игра продолжает работу, но часть данных могла не сохраниться."), "ПОНЯТНО", null));
         // «Статистика» открывается после первого завершённого дня; закрыть окно, если партия началась заново
         engine.completedDaysProperty().addListener((o, a, b) -> {
             if (b.intValue() == 0) stats.close();
@@ -494,7 +491,7 @@ public final class DesktopView extends Pane implements DocHost {
 
     @Override
     public void toggleDocument(DocumentKind kind, Node source) {
-        Client c = engine.activeProperty().get();
+        Client c = engine.selectedProperty().get();
         if (c == null || !engine.isRunning() || engine.isPaused() || !engine.isUnlocked(kind)) return;
         PixelWindow existing = docWindows.get(kind);
         if (existing != null && existing.isShown()) {
@@ -551,6 +548,7 @@ public final class DesktopView extends Pane implements DocHost {
             case DENY -> {
                 if (requests.isShown()) requests.deny();
             }
+            case NEXT -> engine.selectNext();
             case STATEMENT -> toggleDocument(DocumentKind.STATEMENT, requests.docAnchor(DocumentKind.STATEMENT));
             case CERTIFICATE -> toggleDocument(DocumentKind.CERTIFICATE, requests.docAnchor(DocumentKind.CERTIFICATE));
             case ID_CARD -> toggleDocument(DocumentKind.ID_CARD, requests.docAnchor(DocumentKind.ID_CARD));
@@ -577,7 +575,7 @@ public final class DesktopView extends Pane implements DocHost {
                 "Добро пожаловать в «Алтын Банк».",
                 "Перед тобой клиенты, документы и приказы руководства. Честных одобряй, подозрительным отказывай.",
                 "Каждые несколько дней приходят новые приказы и новые документы. Репутацию видят все: от неё зависит, как с тобой говорят шеф и коллеги.",
-                "30 дней, один день - " + (GameConfig.DAY_SECONDS / 60) + " минут. Удачи."),
+                "30 дней, один день - " + (GameEngine.DAY_SECONDS / 60) + " минут. Удачи."),
                 "НАЧАТЬ СМЕНУ", this::startGame, null, null);
     }
 
@@ -604,15 +602,12 @@ public final class DesktopView extends Pane implements DocHost {
 
     private void showDaySummary(DaySummary s) {
         List<String> lines = new ArrayList<>(List.of(
+                "Обслужено клиентов: " + s.served() + " (одобрено " + s.approved() + ", отказано " + s.denied() + ")",
                 "Верных решений: " + s.correct() + " из " + s.served(),
-                "Принято решений: " + s.served() + " (одобрено " + s.approved() + ", отказано " + s.denied()
-                        + "). Количество на репутацию не влияет, важно качество.",
                 "Исходы кредитов за день: вернули " + s.repaid() + ", не вернули " + s.defaulted(),
+                "Не обслужено: " + s.notServed(),
                 "Репутация: " + s.reputation() + " (" + sign(s.repChange()) + ")",
                 "Капитал банка: " + Fmt.money(s.capital())));
-        if (s.unfinished() > 0) {
-            lines.add(2, "Одна заявка осталась без решения: смена закончилась.");
-        }
         if (!engine.rules().unlockedOn(s.day() + 1).isEmpty()) {
             lines.add("Шеф сообщил: завтра ожидаются новые приказы.");
         }

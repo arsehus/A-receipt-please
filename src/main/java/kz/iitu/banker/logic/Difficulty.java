@@ -1,8 +1,13 @@
 package kz.iitu.banker.logic;
 
-/** Кривые сложности: чем дальше день, тем чаще среди клиентов нарушители и сложнее документы. Темп заявок от дня не зависит. */
+/** Кривые сложности: чем дальше день, тем быстрее идут клиенты и тем чаще среди них нарушители. */
 public final class Difficulty {
     private Difficulty() {}
+
+    /** Среднее число секунд между клиентами (день 1 ~ 75 с, день 30 ~ 38 с). */
+    public static int spawnInterval(int day) {
+        return (int) Math.round(75 - (day - 1) * 1.28);
+    }
 
     /** Вероятность того, что клиент нарушает хотя бы один приказ. */
     public static double badChance(int day) {

@@ -2,9 +2,7 @@ package kz.iitu.banker.logic;
 
 import javafx.animation.Animation;
 import javafx.animation.KeyFrame;
-import javafx.animation.PauseTransition;
 import javafx.animation.Timeline;
-import javafx.application.Platform;
 import javafx.beans.property.BooleanProperty;
 import javafx.beans.property.IntegerProperty;
 import javafx.beans.property.LongProperty;
@@ -16,66 +14,54 @@ import javafx.beans.property.SimpleObjectProperty;
 import javafx.collections.FXCollections;
 import javafx.collections.ObservableList;
 import javafx.util.Duration;
-import kz.iitu.banker.db.ApplicationDao;
 import kz.iitu.banker.db.ClientDao;
 import kz.iitu.banker.db.Database;
 import kz.iitu.banker.db.Loan;
+import kz.iitu.banker.db.LoanDao;
 import kz.iitu.banker.db.ParamDao;
 import kz.iitu.banker.model.ChatMessage;
 import kz.iitu.banker.model.Client;
-import kz.iitu.banker.model.ClientTruth;
 import kz.iitu.banker.model.DocumentKind;
 import kz.iitu.banker.model.PersonName;
 import kz.iitu.banker.model.ReputationTier;
 import kz.iitu.banker.model.Sender;
 
 import java.util.ArrayList;
-import java.util.Comparator;
 import java.util.EnumMap;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Random;
-import java.util.concurrent.ExecutorService;
-import java.util.concurrent.Executors;
-import java.util.concurrent.TimeUnit;
 import java.util.function.Consumer;
 
 /**
- * Ядро игры: часы, ровно одна активная заявка, решения игрока, исход кредитов, репутация и сообщения.
- * <p>
- * Поток заявок (без очереди): решение -> {@code active = null} -> короткая анимация штампа
- * ({@link GameConfig#DECISION_PAUSE_MS}) и одновременно генерация следующего клиента -> новая заявка.
- * Клиент создаётся только после решения по предыдущему (just-in-time), случайных интервалов нет.
- * <p>
- * Потоки: свойства и интерфейс меняются только на JavaFX-потоке. Работа с SQLite (генерация клиента, запись
- * архива, исходы кредитов) выполняется на отдельном потоке {@code db-writer}, результаты возвращаются через
- * {@link Platform#runLater(Runnable)}. Очерёдность операций БД сохраняется (один поток, FIFO).
+ * Ядро игры: часы, очередь клиентов, решения игрока, исход кредитов, репутация и сообщения.
+ * Интерфейс только наблюдает за свойствами движка и вызывает его методы.
  */
 public final class GameEngine {
-    public static final int TOTAL_DAYS = GameConfig.TOTAL_DAYS;
+    public static final int TOTAL_DAYS = 30;
+    /** 600 секунд = 10 часов рабочего дня: одна реальная секунда - одна игровая минута. */
+    public static final int DAY_SECONDS = 600;
+    public static final int QUEUE_MAX = 6;
     public static final int START_REPUTATION = 50;
     public static final long START_CAPITAL = 50_000_000L;
 
+    private static final int REP_REPAID = 2;
+    private static final int REP_REPAID_VIP = 5;
+    private static final int REP_DEFAULT = -6;
+    private static final int REP_COMPLAINT = -2;
     private static final double VIP_PROFIT = 0.08;
     private static final double VIP_LOSS = 0.35;
     private static final double VIP_MISSED = 0.03;
 
     private final Database db;
     private final ClientDao clients;
-    private final ApplicationDao applications;
+    private final LoanDao loans;
     private final RuleBook rules = new RuleBook();
     private final Random rnd = new Random();
     private final ClientGenerator generator;
     private final ChatScript script = new ChatScript(rnd);
     private final Timeline clock;
-    /** Короткая пауза между решением и следующей заявкой (анимация штампа); замирает вместе с игрой. */
-    private final PauseTransition gap = new PauseTransition(Duration.millis(GameConfig.DECISION_PAUSE_MS));
-    private final ExecutorService dbExec = Executors.newSingleThreadExecutor(r -> {
-        Thread t = new Thread(r, "db-writer");
-        t.setDaemon(true);
-        return t;
-    });
 
     private final IntegerProperty day = new SimpleIntegerProperty(1);
     private final IntegerProperty minute = new SimpleIntegerProperty(0);
@@ -85,44 +71,31 @@ public final class GameEngine {
     private final BooleanProperty running = new SimpleBooleanProperty(false);
     /** Сколько рабочих дней уже полностью завершено в текущей партии (нужно, чтобы открыть статистику). */
     private final IntegerProperty completedDays = new SimpleIntegerProperty(0);
-    /** Единственная активная заявка (null, пока готовится следующая или смена не идёт). */
-    private final ObjectProperty<Client> active = new SimpleObjectProperty<>();
-    /** Порядковый номер текущей заявки в этом дне (1, 2, 3 ...). */
-    private final IntegerProperty applicationNumber = new SimpleIntegerProperty(0);
-    private final ObjectProperty<DecisionEvent> lastDecision = new SimpleObjectProperty<>();
+    private final ObservableList<Client> queue = FXCollections.observableArrayList();
+    private final ObjectProperty<Client> selected = new SimpleObjectProperty<>();
     private final ObservableList<ChatMessage> messages = FXCollections.observableArrayList();
     private final Map<Sender, IntegerProperty> unread = new EnumMap<>(Sender.class);
     private final ObservableList<String> stopNames = FXCollections.observableArrayList();
     private List<PersonName> stopPersons = new ArrayList<>();
-    /** Выданные кредиты, исход которых ещё не объявлен (только FX-поток; id = номер заявки). */
-    private final List<Loan> pendingLoans = new ArrayList<>();
 
     private long totalTick;
+    private int spawnIn;
     private int chatIn;
-    private int seq;
-    private int shownMinute;
-
-    // подготовка следующей заявки (только FX-поток)
-    private long generation;
-    private Client readyClient;
-    private boolean gapDone = true;
 
     // счётчики текущего дня и всей игры
-    private int served, approved, denied, correct, repaid, defaulted, repChange, unfinished;
+    private int served, approved, denied, correct, repaid, defaulted, repChange, notServed;
     private int tServed, tApproved, tDenied, tCorrect, tRepaid, tDefaulted;
 
     private Consumer<DaySummary> onDayEnd = s -> { };
     private Consumer<DaySummary> onGameEnd = s -> { };
-    private Consumer<String> onError = m -> { };
-    private boolean errorShown;
 
     public GameEngine(Database db) {
         this.db = db;
         this.clients = new ClientDao(db);
-        this.applications = new ApplicationDao(db);
+        this.loans = new LoanDao(db);
         this.generator = new ClientGenerator(new ParamDao(db), rules, rnd);
         for (Sender s : Sender.values()) unread.put(s, new SimpleIntegerProperty(0));
-        clock = new Timeline(new KeyFrame(Duration.millis(GameConfig.TICK_MILLIS), e -> tick()));
+        clock = new Timeline(new KeyFrame(Duration.seconds(1), e -> tick()));
         clock.setCycleCount(Animation.INDEFINITE);
     }
 
@@ -130,12 +103,9 @@ public final class GameEngine {
 
     public void newGame() {
         clock.stop();
-        gap.stop();
-        generation++;
-        readyClient = null;
-        dbRun("сброс партии", db::resetGame); // выполнится раньше генерации первого клиента (общая очередь потока БД)
-        active.set(null);
-        pendingLoans.clear();
+        db.resetGame();
+        queue.clear();
+        selected.set(null);
         messages.clear();
         for (IntegerProperty p : unread.values()) p.set(0);
         stopNames.clear();
@@ -146,7 +116,6 @@ public final class GameEngine {
         paused.set(false);
         completedDays.set(0);
         totalTick = 0;
-        errorShown = false;
         tServed = tApproved = tDenied = tCorrect = tRepaid = tDefaulted = 0;
         startDay();
     }
@@ -160,9 +129,8 @@ public final class GameEngine {
 
     private void startDay() {
         minute.set(0);
-        served = approved = denied = correct = repaid = defaulted = repChange = unfinished = 0;
-        seq = 0;
-        applicationNumber.set(0);
+        served = approved = denied = correct = repaid = defaulted = repChange = notServed = 0;
+        spawnIn = 3;
         chatIn = 45 + rnd.nextInt(30);
         if (day.get() >= 12) {
             stopPersons = generator.randomStopList(5);
@@ -173,20 +141,13 @@ public final class GameEngine {
         running.set(true);
         postMorning();
         clock.play();
-        requestNextApplication(false); // первая заявка дня - сразу, без ожидания
     }
 
     public void setPaused(boolean value) {
         if (!running.get() || paused.get() == value) return;
         paused.set(value);
-        if (value) {
-            clock.pause();
-            if (gap.getStatus() == Animation.Status.RUNNING) gap.pause();
-        } else {
-            clock.play();
-            if (gap.getStatus() == Animation.Status.PAUSED) gap.play();
-            tryShow(generation); // заявка могла быть готова во время паузы
-        }
+        if (value) clock.pause();
+        else clock.play();
     }
 
     public void togglePause() {
@@ -199,146 +160,92 @@ public final class GameEngine {
         if (!running.get() || paused.get()) return;
         totalTick++;
         minute.set(minute.get() + 1);
+
+        if (--spawnIn <= 0) {
+            spawnClient();
+            int base = Difficulty.spawnInterval(day.get());
+            spawnIn = Math.max(15, base - 8 + rnd.nextInt(17));
+        }
         processLoans();
         if (--chatIn <= 0) {
             chatter();
             chatIn = 70 + rnd.nextInt(70);
         }
-        if (minute.get() >= GameConfig.WORK_DAY_MINUTES) endDay();
+        if (minute.get() >= DAY_SECONDS) endDay();
+    }
+
+    private void spawnClient() {
+        if (queue.size() >= QUEUE_MAX) return;
+        Client c = generator.generate(day.get(), stopPersons);
+        clients.insert(c);
+        queue.add(c);
+        if (selected.get() == null) selected.set(c);
     }
 
     private void endDay() {
         clock.stop();
-        gap.stop();
-        generation++; // запоздавший результат генерации будет отброшен
-        readyClient = null;
         running.set(false);
         completedDays.set(Math.max(completedDays.get(), day.get()));
-        Client open = active.get();
-        active.set(null);
-        unfinished = 0;
-        if (open != null) {
-            // заявка, оставшаяся без решения, архивируется как EXPIRED и репутацию не меняет
-            unfinished = 1;
-            ApplicationDao.ArchiveInfo info = new ApplicationDao.ArchiveInfo(day.get(), seq, shownMinute,
-                    GameConfig.WORK_DAY_MINUTES, ApplicationDao.ArchiveInfo.EXPIRED, null, null, false, 0, null);
-            dbRun("сохранить незавершённую заявку", () -> applications.archive(open, info));
-            post(Sender.BOSS, script.line(Sender.BOSS, ChatScript.Event.UNFINISHED, tier(), vars("c", open.getFullName())));
+        notServed = queue.size();
+        if (notServed > 0) {
+            post(Sender.BOSS, script.line(Sender.BOSS, ChatScript.Event.QUEUE_LEFT, tier(), vars("n", String.valueOf(notServed))));
         }
-        dbRun("очистка активной заявки", clients::deleteAll);
+        clients.deleteAll();
+        queue.clear();
+        selected.set(null);
 
         if (day.get() >= TOTAL_DAYS) {
-            List<Loan> rest = new ArrayList<>(pendingLoans);
-            rest.sort(Comparator.comparingLong(Loan::dueTick));
-            pendingLoans.clear();
-            for (Loan l : rest) resolveLoan(l);
+            for (Loan l : loans.active()) resolveLoan(l);
             onGameEnd.accept(totals());
         } else {
             onDayEnd.accept(dayStats());
         }
     }
 
-    // ------------------------------------------------------------------ поток заявок (без очереди)
+    // ------------------------------------------------------------------ решения игрока
 
-    /**
-     * Готовит следующую заявку. Клиент генерируется на потоке БД сейчас, а не заранее; после решения показ
-     * откладывается лишь на время анимации штампа ({@link GameConfig#DECISION_PAUSE_MS}).
-     */
-    private void requestNextApplication(boolean withGap) {
-        final long gen = ++generation;
-        readyClient = null;
-        gap.stop();
-        gapDone = !withGap;
-        if (withGap) {
-            gap.setOnFinished(e -> {
-                if (gen != generation) return;
-                gapDone = true;
-                tryShow(gen);
-            });
-            gap.playFromStart();
-        }
-        startGeneration(gen, 0);
+    public void select(Client c) {
+        if (c != null && queue.contains(c)) selected.set(c);
     }
 
-    private void startGeneration(long gen, int attempt) {
-        final int d = day.get();
-        final List<PersonName> stops = List.copyOf(stopPersons);
-        dbExec.execute(() -> {
-            try {
-                Client c = generator.generate(d, stops);
-                clients.insert(c);
-                Platform.runLater(() -> onGenerated(gen, c));
-            } catch (Throwable t) {
-                Platform.runLater(() -> onGenerationFailed(gen, attempt, t));
-            }
-        });
+    public void selectNext() {
+        if (queue.isEmpty()) return;
+        int i = queue.indexOf(selected.get());
+        selected.set(queue.get((i + 1) % queue.size()));
     }
 
-    private void onGenerated(long gen, Client c) {
-        if (gen != generation || !running.get()) {
-            dbRun("удаление неиспользованного клиента", () -> clients.delete(c.getId()));
-            return;
-        }
-        readyClient = c;
-        tryShow(gen);
-    }
-
-    private void onGenerationFailed(long gen, int attempt, Throwable t) {
-        if (gen != generation) return;
-        if (attempt < GameConfig.GENERATION_RETRIES) startGeneration(gen, attempt + 1);
-        else reportError("Не удалось подготовить заявку", t);
-    }
-
-    /** Показывает готового клиента, когда анимация закончилась, игра не на паузе и смена идёт. */
-    private void tryShow(long gen) {
-        if (gen != generation || !running.get() || paused.get() || readyClient == null || !gapDone) return;
-        Client c = readyClient;
-        readyClient = null;
-        seq++;
-        applicationNumber.set(seq);
-        shownMinute = minute.get();
-        active.set(c);
-    }
-
-    // ------------------------------------------------------------------ решение игрока
-
-    /**
-     * Решение по текущей заявке. Результат фиксируется сразу: счётчики, отложенный исход кредита, запись в
-     * архив (в фоне, одной транзакцией). Следующая заявка появится после короткой анимации.
-     */
-    public void decide(boolean approve) {
-        Client c = active.get();
-        if (!running.get() || paused.get() || c == null) return;
-        ClientTruth truth = c.getTruth();
-        boolean shouldApprove = truth.shouldApprove();
+    public void decide(Client c, boolean approve) {
+        if (!running.get() || paused.get() || c == null || !queue.contains(c)) return;
+        List<String> violations = rules.violations(c, context());
+        boolean shouldApprove = violations.isEmpty();
         boolean right = approve == shouldApprove;
+        loans.addHistory(day.get(), c.getFullName(), c.getProduct().label(), c.getAmount(), approve, right);
 
         served++; tServed++;
         if (approve) { approved++; tApproved++; } else { denied++; tDenied++; }
         if (right) { correct++; tCorrect++; }
 
-        boolean willRepay = false;
-        long due = 0;
-        String note = null;
         if (approve) {
-            // исход определён заранее по скрытой вероятности возврата, но станет известен через несколько игровых часов
-            willRepay = rnd.nextDouble() < truth.repayProbability();
-            due = totalTick + 150 + rnd.nextInt(180);
-            note = shouldApprove ? "по документам всё было чисто - не повезло" : String.join("; ", truth.violations());
-            pendingLoans.add(new Loan(c.getId(), c.getFullName(), c.isVip(), c.getAmount(), day.get(), due, willRepay, note));
+            // исход выдачи известен заранее, но станет понятен только через несколько игровых часов
+            boolean willRepay = shouldApprove ? rnd.nextDouble() < 0.93 : rnd.nextDouble() < 0.10;
+            long due = totalTick + 150 + rnd.nextInt(180);
+            String note = shouldApprove ? "по документам всё было чисто - не повезло" : String.join("; ", violations);
+            loans.insert(c.getFullName(), c.isVip(), c.getAmount(), day.get(), due, willRepay, note);
+        } else if (shouldApprove) {
+            complaint(c);
         }
-        ApplicationDao.ArchiveInfo info = new ApplicationDao.ArchiveInfo(day.get(), seq, shownMinute, minute.get(),
-                ApplicationDao.ArchiveInfo.DECIDED, approve, right, willRepay, due, note);
 
-        active.set(null);
-        lastDecision.set(new DecisionEvent(c, approve));
-        dbRun("сохранить решение", () -> applications.archive(c, info));
-        if (!approve && shouldApprove) complaint(c);
-        requestNextApplication(true);
+        // данные клиента обнуляются: строка и выписка удаляются из БД
+        clients.delete(c.getId());
+        int idx = queue.indexOf(c);
+        queue.remove(c);
+        if (selected.get() == c) {
+            selected.set(queue.isEmpty() ? null : queue.get(Math.min(idx, queue.size() - 1)));
+        }
     }
 
     private void complaint(Client c) {
-        changeReputation(ReputationRules.COMPLAINT, "COMPLAINT", c.getId());
+        changeReputation(REP_COMPLAINT);
         if (c.isVip()) {
             long loss = Math.round(c.getAmount() * VIP_MISSED);
             capital.set(capital.get() - loss);
@@ -352,23 +259,15 @@ public final class GameEngine {
     // ------------------------------------------------------------------ исход кредитов
 
     private void processLoans() {
-        if (pendingLoans.isEmpty()) return;
-        List<Loan> due = new ArrayList<>();
-        for (Loan l : pendingLoans) if (l.dueTick() <= totalTick) due.add(l);
-        if (due.isEmpty()) return;
-        due.sort(Comparator.comparingLong(Loan::dueTick));
-        pendingLoans.removeAll(due);
-        for (Loan l : due) resolveLoan(l);
+        for (Loan l : loans.due(totalTick)) resolveLoan(l);
     }
 
     private void resolveLoan(Loan l) {
-        final int resolvedDay = day.get();
-        dbRun("записать исход кредита", () -> applications.setOutcome(l.id(), l.willRepay(), resolvedDay));
+        loans.close(l.id(), l.willRepay());
         Map<String, String> v = vars("c", l.clientName(), "a", Fmt.money(l.amount()), "r", l.note());
         if (l.willRepay()) {
             repaid++; tRepaid++;
-            changeReputation(l.vip() ? ReputationRules.REPAID_VIP : ReputationRules.REPAID,
-                    l.vip() ? "REPAID_VIP" : "REPAID", l.id());
+            changeReputation(l.vip() ? REP_REPAID_VIP : REP_REPAID);
             if (l.vip()) {
                 long gain = Math.round(l.amount() * VIP_PROFIT);
                 capital.set(capital.get() + gain);
@@ -380,7 +279,7 @@ public final class GameEngine {
             colleagueReaction(ChatScript.Event.REPAID, v, 0.7);
         } else {
             defaulted++; tDefaulted++;
-            changeReputation(ReputationRules.DEFAULT, "DEFAULT", l.id());
+            changeReputation(REP_DEFAULT);
             if (l.vip()) {
                 long loss = Math.round(l.amount() * VIP_LOSS);
                 capital.set(capital.get() - loss);
@@ -399,58 +298,11 @@ public final class GameEngine {
         post(s, script.line(s, event, tier(), v));
     }
 
-    /** Меняет репутацию и записывает событие в БД, чтобы каждое изменение можно было объяснить. */
-    private void changeReputation(int delta, String reason, long applicationId) {
+    private void changeReputation(int delta) {
         int old = reputation.get();
         int now = Math.max(0, Math.min(100, old + delta));
         reputation.set(now);
         repChange += now - old;
-        final int d = day.get();
-        final int m = minute.get();
-        final int applied = now - old;
-        dbRun("записать изменение репутации", () -> applications.addReputationEvent(d, m, applied, reason, applicationId));
-    }
-
-    // ------------------------------------------------------------------ работа с БД в фоне
-
-    private void dbRun(String what, Runnable work) {
-        dbExec.execute(() -> {
-            try {
-                work.run();
-            } catch (Throwable t) {
-                reportError(what, t);
-            }
-        });
-    }
-
-    private void reportError(String what, Throwable t) {
-        String reason = t.getMessage() == null ? t.toString() : t.getMessage();
-        String text = what + ": " + reason;
-        System.err.println("Ошибка БД - " + text);
-        Platform.runLater(() -> {
-            if (errorShown) return; // одно сообщение на партию, чтобы не засыпать игрока окнами
-            errorShown = true;
-            onError.accept(text);
-        });
-    }
-
-    /** Дожидается записи всех поставленных в очередь операций БД (для выхода из игры и проверок). */
-    public void flush() {
-        try {
-            dbExec.submit(() -> { }).get(10, TimeUnit.SECONDS);
-        } catch (Exception e) {
-            System.err.println("Не удалось дождаться записи в базу: " + e);
-        }
-    }
-
-    /** Завершает поток БД после записи всего, что накопилось; вызывать перед закрытием соединения. */
-    public void shutdown() {
-        dbExec.shutdown();
-        try {
-            if (!dbExec.awaitTermination(5, TimeUnit.SECONDS)) System.err.println("Запись в базу не завершилась за 5 секунд");
-        } catch (InterruptedException e) {
-            Thread.currentThread().interrupt();
-        }
     }
 
     // ------------------------------------------------------------------ сообщения
@@ -515,7 +367,7 @@ public final class GameEngine {
     // ------------------------------------------------------------------ сводки
 
     private DaySummary dayStats() {
-        return new DaySummary(day.get(), served, approved, denied, correct, repaid, defaulted, unfinished,
+        return new DaySummary(day.get(), served, approved, denied, correct, repaid, defaulted, notServed,
                 repChange, reputation.get(), capital.get());
     }
 
@@ -542,11 +394,8 @@ public final class GameEngine {
     public IntegerProperty completedDaysProperty() { return completedDays; }
     /** Тикают ли сейчас игровые часы (для проверки паузы). */
     public boolean isClockRunning() { return clock.getStatus() == Animation.Status.RUNNING; }
-    /** Единственная активная заявка; null, пока готовится следующая. */
-    public ObjectProperty<Client> activeProperty() { return active; }
-    public IntegerProperty applicationNumberProperty() { return applicationNumber; }
-    /** Последнее принятое решение (для анимации штампа). */
-    public ObjectProperty<DecisionEvent> lastDecisionProperty() { return lastDecision; }
+    public ObservableList<Client> queue() { return queue; }
+    public ObjectProperty<Client> selectedProperty() { return selected; }
     public ObservableList<ChatMessage> messages() { return messages; }
     public IntegerProperty unreadProperty(Sender s) { return unread.get(s); }
     public ObservableList<String> stopList() { return stopNames; }
@@ -556,6 +405,4 @@ public final class GameEngine {
 
     public void setOnDayEnd(Consumer<DaySummary> c) { this.onDayEnd = c; }
     public void setOnGameEnd(Consumer<DaySummary> c) { this.onGameEnd = c; }
-    /** Сообщение об ошибке БД, которое нужно показать игроку (вызывается на FX-потоке, один раз за партию). */
-    public void setOnError(Consumer<String> c) { this.onError = c; }
 }

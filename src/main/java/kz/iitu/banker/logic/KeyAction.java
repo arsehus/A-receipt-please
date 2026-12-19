@@ -6,6 +6,7 @@ import javafx.scene.input.KeyCode;
 public enum KeyAction {
     APPROVE("Одобрить", KeyCode.A),
     DENY("Отказать", KeyCode.D),
+    NEXT("Следующий клиент", KeyCode.TAB),
     STATEMENT("Выписка", KeyCode.S),
     CERTIFICATE("Справка о доходе", KeyCode.C),
     ID_CARD("Удостоверение", KeyCode.I),
