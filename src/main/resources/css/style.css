@@ -208,20 +208,18 @@
 }
 
 /* ===== заявки ===== */
-.queue-card {
-    -fx-background-color: -c-frame2, -c-panel;
-    -fx-background-insets: 0, 1;
-    -fx-background-radius: 7, 6;
-    -fx-padding: 5;
-    -fx-alignment: center;
-    -fx-cursor: hand;
-    -fx-min-width: 92;
-    -fx-pref-width: 92;
+.decision-stamp {
+    -fx-font-family: "Press Start 2P", "Monospaced";
+    -fx-font-size: 18px;
+    -fx-padding: 12 18;
+    -fx-border-width: 4;
+    -fx-border-radius: 8;
+    -fx-background-radius: 8;
+    -fx-background-color: rgba(255, 255, 255, 0.82);
+    -fx-effect: dropshadow(gaussian, rgba(0, 30, 70, 0.35), 8, 0.2, 0, 2);
 }
-.queue-card:hover { -fx-background-color: -c-frame2, -c-btn-hover; }
-.queue-card.selected { -fx-background-color: -c-accent, -c-select; }
-.queue-card.vip { -fx-background-color: #b8860b, -c-panel; }
-.queue-card.vip.selected { -fx-background-color: #b8860b, -c-select; }
+.stamp-approve { -fx-text-fill: #1f8a3c; -fx-border-color: #1f8a3c; }
+.stamp-deny { -fx-text-fill: #c0362e; -fx-border-color: #c0362e; }
 .vip-badge { -fx-background-color: #f5c518; -fx-background-radius: 5; -fx-text-fill: #3a2a00; -fx-font-size: 11px; -fx-font-weight: bold; -fx-padding: 1 7; }
 
 /* ===== документы: бумага всегда светлая ===== */
