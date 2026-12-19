@@ -279,7 +279,7 @@ public final class DesktopView extends Pane implements DocHost {
 
         Label startText = new Label("ПУСК");
         startText.getStyleClass().add("start-text");
-        HBox startContent = new HBox(8, Assets.icon("icon.start", PixelArt.LOGO, 2, 16), startText);
+        HBox startContent = new HBox(8, Assets.icon("icon.start", PixelArt.LOGO, 2, 24), startText);
         startContent.setAlignment(Pos.CENTER);
         startButton.setGraphic(startContent);
         startButton.getStyleClass().add("start-button");
@@ -570,7 +570,7 @@ public final class DesktopView extends Pane implements DocHost {
             v.setPreserveRatio(true); // пропорции заставки не искажаются
             v.setSmooth(true);
             v.setFitWidth(540);
-            v.setFitHeight(230);
+            v.setFitHeight(280);
             header = v;
         }
         DialogOverlay.show(dialogLayer, "A RECEIPT, PLEASE", header, List.of(
