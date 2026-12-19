@@ -8,7 +8,7 @@ import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.sql.Statement;
 
-/** Клиенты в очереди. Когда заявка обработана — запись и её выписка полностью удаляются. */
+/** Активная заявка (одна строка client и её выписка txn). После решения строки удаляются, а снимок уходит в архив application. */
 public final class ClientDao {
     private final Database db;
 
@@ -21,9 +21,8 @@ public final class ClientDao {
                 "life_situation, income, balance, product, amount, term, vip, avatar_seed, overdue, casino," +
                 "cert_income, cert_employer, id_name, id_birth, id_number, id_expiry) " +
                 "VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)";
-        try {
-            db.connection().setAutoCommit(false);
-            try (PreparedStatement ps = db.connection().prepareStatement(sql)) {
+        db.transaction(conn -> {
+            try (PreparedStatement ps = conn.prepareStatement(sql)) {
                 int i = 1;
                 ps.setString(i++, c.getFullName());
                 ps.setInt(i++, c.isFemale() ? 1 : 0);
@@ -51,11 +50,10 @@ public final class ClientDao {
                 ps.setString(i++, c.getIdExpiry().toString());
                 ps.executeUpdate();
             }
-            try (Statement st = db.connection().createStatement();
-                 ResultSet rs = st.executeQuery("SELECT last_insert_rowid()")) {
+            try (Statement st = conn.createStatement(); ResultSet rs = st.executeQuery("SELECT last_insert_rowid()")) {
                 if (rs.next()) c.setId(rs.getLong(1));
             }
-            try (PreparedStatement ps = db.connection().prepareStatement(
+            try (PreparedStatement ps = conn.prepareStatement(
                     "INSERT INTO txn(client_id, seq, tx_date, descr, amount, balance_after, kind) VALUES(?,?,?,?,?,?,?)")) {
                 int seq = 0;
                 for (Transaction t : c.getStatement()) {
@@ -70,51 +68,42 @@ public final class ClientDao {
                 }
                 ps.executeBatch();
             }
-            db.connection().commit();
-        } catch (SQLException e) {
-            try {
-                db.connection().rollback();
-            } catch (SQLException ignored) {
-                // ничего не поделать
-            }
-            throw new IllegalStateException(e);
-        } finally {
-            try {
-                db.connection().setAutoCommit(true);
-            } catch (SQLException ignored) {
-                // ничего не поделать
-            }
-        }
+            return null;
+        });
     }
 
     /** «Обнуление» данных клиента после обработки заявки. */
     public void delete(long id) {
-        try (PreparedStatement a = db.connection().prepareStatement("DELETE FROM txn WHERE client_id = ?");
-             PreparedStatement b = db.connection().prepareStatement("DELETE FROM client WHERE id = ?")) {
-            a.setLong(1, id);
-            a.executeUpdate();
-            b.setLong(1, id);
-            b.executeUpdate();
-        } catch (SQLException e) {
-            throw new IllegalStateException(e);
-        }
+        db.transaction(conn -> {
+            try (PreparedStatement a = conn.prepareStatement("DELETE FROM txn WHERE client_id = ?");
+                 PreparedStatement b = conn.prepareStatement("DELETE FROM client WHERE id = ?")) {
+                a.setLong(1, id);
+                a.executeUpdate();
+                b.setLong(1, id);
+                b.executeUpdate();
+            }
+            return null;
+        });
     }
 
     public void deleteAll() {
-        try (Statement st = db.connection().createStatement()) {
-            st.execute("DELETE FROM txn");
-            st.execute("DELETE FROM client");
-        } catch (SQLException e) {
-            throw new IllegalStateException(e);
-        }
+        db.transaction(conn -> {
+            try (Statement st = conn.createStatement()) {
+                st.execute("DELETE FROM txn");
+                st.execute("DELETE FROM client");
+            }
+            return null;
+        });
     }
 
     public int count() {
-        try (Statement st = db.connection().createStatement();
-             ResultSet rs = st.executeQuery("SELECT COUNT(*) FROM client")) {
-            return rs.next() ? rs.getInt(1) : 0;
-        } catch (SQLException e) {
-            throw new IllegalStateException(e);
+        synchronized (db) {
+            try (Statement st = db.connection().createStatement();
+                 ResultSet rs = st.executeQuery("SELECT COUNT(*) FROM client")) {
+                return rs.next() ? rs.getInt(1) : 0;
+            } catch (SQLException e) {
+                throw new IllegalStateException(e);
+            }
         }
     }
 }

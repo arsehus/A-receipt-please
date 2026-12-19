@@ -3,14 +3,23 @@ package kz.iitu.banker.db;
 import java.sql.Connection;
 import java.sql.DriverManager;
 import java.sql.PreparedStatement;
+import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.sql.Statement;
 
 /**
- * Подключение к SQLite: создаёт таблицы и заполняет справочник параметров клиентов.
- * Файл базы (banker.db) лежит рядом с игрой — его можно открыть любым SQLite-просмотрщиком.
+ * Подключение к SQLite: версионированные миграции схемы и заполнение справочника параметров клиентов.
+ * Файл базы (banker.db) лежит рядом с игрой: его можно открыть любым SQLite-просмотрщиком.
+ * <p>
+ * Потоки: используется одно {@link Connection}; все методы DAO и {@link #transaction} синхронизированы по этому
+ * объекту, поэтому база безопасно используется и из JavaFX-потока, и из потока записи движка.
  */
 public final class Database implements AutoCloseable {
+    @FunctionalInterface
+    public interface SqlWork<T> {
+        T run(Connection connection) throws SQLException;
+    }
+
     private final Connection connection;
 
     public Database(String path) {
@@ -21,7 +30,7 @@ public final class Database implements AutoCloseable {
                 st.execute("PRAGMA foreign_keys = ON");
                 st.execute("PRAGMA synchronous = OFF");
             }
-            createSchema();
+            Migrations.migrate(this, path);
             seedParamsIfEmpty();
         } catch (SQLException | ClassNotFoundException e) {
             throw new IllegalStateException("Не удалось открыть базу данных: " + e.getMessage(), e);
@@ -32,75 +41,78 @@ public final class Database implements AutoCloseable {
         return connection;
     }
 
-    private void createSchema() throws SQLException {
-        try (Statement st = connection.createStatement()) {
-            // справочник: профессии, состояния, причины, жизненные ситуации (по 15-20 вариантов)
-            st.execute("CREATE TABLE IF NOT EXISTS param(" +
-                    "id INTEGER PRIMARY KEY AUTOINCREMENT, category TEXT NOT NULL, value TEXT NOT NULL," +
-                    "num1 REAL NOT NULL DEFAULT 0, num2 REAL NOT NULL DEFAULT 0, tag TEXT NOT NULL DEFAULT ''," +
-                    "UNIQUE(category, value))");
-            // последние использованные параметры: чтобы клиенты не повторялись
-            st.execute("CREATE TABLE IF NOT EXISTS recent_param(" +
-                    "id INTEGER PRIMARY KEY AUTOINCREMENT, category TEXT NOT NULL, value TEXT NOT NULL)");
-            // клиенты в очереди (после обработки строка удаляется)
-            st.execute("CREATE TABLE IF NOT EXISTS client(" +
-                    "id INTEGER PRIMARY KEY AUTOINCREMENT, full_name TEXT, female INTEGER, age INTEGER, birth_date TEXT," +
-                    "profession TEXT, employer TEXT, fin_state TEXT, reason TEXT, life_situation TEXT," +
-                    "income INTEGER, balance INTEGER, product TEXT, amount INTEGER, term INTEGER, vip INTEGER," +
-                    "avatar_seed INTEGER, overdue INTEGER, casino INTEGER, cert_income INTEGER, cert_employer TEXT," +
-                    "id_name TEXT, id_birth TEXT, id_number TEXT, id_expiry TEXT)");
-            st.execute("CREATE TABLE IF NOT EXISTS txn(" +
-                    "id INTEGER PRIMARY KEY AUTOINCREMENT, client_id INTEGER NOT NULL REFERENCES client(id) ON DELETE CASCADE," +
-                    "seq INTEGER, tx_date TEXT, descr TEXT, amount INTEGER, balance_after INTEGER, kind TEXT)");
-            // выданные кредиты, которые ещё предстоит вернуть (или не вернуть)
-            st.execute("CREATE TABLE IF NOT EXISTS loan(" +
-                    "id INTEGER PRIMARY KEY AUTOINCREMENT, client_name TEXT, vip INTEGER, amount INTEGER," +
-                    "day_issued INTEGER, due_tick INTEGER, will_repay INTEGER, status TEXT, note TEXT)");
-            st.execute("CREATE TABLE IF NOT EXISTS history(" +
-                    "id INTEGER PRIMARY KEY AUTOINCREMENT, day INTEGER, client_name TEXT, product TEXT," +
-                    "amount INTEGER, decision TEXT, correct INTEGER)");
-            st.execute("CREATE TABLE IF NOT EXISTS setting(k TEXT PRIMARY KEY, v TEXT)");
-        }
-    }
-
-    private void seedParamsIfEmpty() throws SQLException {
-        try (Statement st = connection.createStatement();
-             var rs = st.executeQuery("SELECT COUNT(*) FROM param")) {
-            if (rs.next() && rs.getInt(1) > 0) return;
-        }
-        String sql = "INSERT OR IGNORE INTO param(category, value, num1, num2, tag) VALUES(?,?,?,?,?)";
-        connection.setAutoCommit(false);
-        try (PreparedStatement ps = connection.prepareStatement(sql)) {
-            for (String[] row : ParamSeed.ROWS) {
-                ps.setString(1, row[0]);
-                ps.setString(2, row[1]);
-                ps.setDouble(3, Double.parseDouble(row[2]));
-                ps.setDouble(4, Double.parseDouble(row[3]));
-                ps.setString(5, row[4]);
-                ps.addBatch();
-            }
-            ps.executeBatch();
-            connection.commit();
-        } finally {
-            connection.setAutoCommit(true);
-        }
-    }
-
-    /** Новая игра: чистим игровые таблицы, справочник и настройки остаются. */
-    public void resetGame() {
-        try (Statement st = connection.createStatement()) {
-            st.execute("DELETE FROM txn");
-            st.execute("DELETE FROM client");
-            st.execute("DELETE FROM loan");
-            st.execute("DELETE FROM history");
-            st.execute("DELETE FROM recent_param");
+    /** Версия схемы базы (максимальная применённая миграция). */
+    public synchronized int schemaVersion() {
+        try {
+            return Migrations.currentVersion(connection);
         } catch (SQLException e) {
             throw new IllegalStateException(e);
         }
     }
 
+    /** Выполняет несколько связанных изменений атомарно: либо всё, либо ничего. */
+    public synchronized <T> T transaction(SqlWork<T> work) {
+        try {
+            connection.setAutoCommit(false);
+            try {
+                T result = work.run(connection);
+                connection.commit();
+                return result;
+            } catch (SQLException | RuntimeException e) {
+                try {
+                    connection.rollback();
+                } catch (SQLException ignored) {
+                    // откат не удался - исходная ошибка важнее
+                }
+                throw e instanceof RuntimeException re ? re : new IllegalStateException(e);
+            } finally {
+                connection.setAutoCommit(true);
+            }
+        } catch (SQLException e) {
+            throw new IllegalStateException(e);
+        }
+    }
+
+    private void seedParamsIfEmpty() throws SQLException {
+        try (Statement st = connection.createStatement();
+             ResultSet rs = st.executeQuery("SELECT COUNT(*) FROM param")) {
+            if (rs.next() && rs.getInt(1) > 0) return;
+        }
+        String sql = "INSERT OR IGNORE INTO param(category, value, num1, num2, tag) VALUES(?,?,?,?,?)";
+        transaction(conn -> {
+            try (PreparedStatement ps = conn.prepareStatement(sql)) {
+                for (String[] row : ParamSeed.ROWS) {
+                    ps.setString(1, row[0]);
+                    ps.setString(2, row[1]);
+                    ps.setDouble(3, Double.parseDouble(row[2]));
+                    ps.setDouble(4, Double.parseDouble(row[3]));
+                    ps.setString(5, row[4]);
+                    ps.addBatch();
+                }
+                ps.executeBatch();
+            }
+            return null;
+        });
+    }
+
+    /** Новая игра: чистим игровые таблицы (включая архив заявок); справочник и настройки остаются. */
+    public synchronized void resetGame() {
+        transaction(conn -> {
+            try (Statement st = conn.createStatement()) {
+                st.execute("DELETE FROM txn");
+                st.execute("DELETE FROM client");
+                st.execute("DELETE FROM loan");
+                st.execute("DELETE FROM history");
+                st.execute("DELETE FROM application");
+                st.execute("DELETE FROM reputation_event");
+                st.execute("DELETE FROM recent_param");
+            }
+            return null;
+        });
+    }
+
     @Override
-    public void close() {
+    public synchronized void close() {
         try {
             connection.close();
         } catch (SQLException ignored) {

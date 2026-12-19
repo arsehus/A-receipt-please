@@ -4,7 +4,7 @@ import javafx.geometry.Insets;
 import javafx.scene.control.Label;
 import javafx.scene.control.ScrollPane;
 import javafx.scene.layout.VBox;
-import kz.iitu.banker.logic.GameEngine;
+import kz.iitu.banker.logic.GameConfig;
 
 /**
  * «О игре»: одно окно с одной областью прокрутки (она появляется, только если текста больше, чем помещается).
@@ -14,7 +14,7 @@ public final class AboutWindow extends PixelWindow {
     public AboutWindow() {
         super("О игре", 640, 520);
 
-        int minutes = GameEngine.DAY_SECONDS / 60;
+        int minutes = GameConfig.DAY_SECONDS / 60;
         VBox content = new VBox(8);
         content.getStyleClass().add("about-content");
         content.setPadding(new Insets(22, 28, 24, 28));
@@ -30,7 +30,9 @@ public final class AboutWindow extends PixelWindow {
                 "Ты сотрудник кредитного отдела «Алтын Банка». За 30 рабочих дней нужно разбирать заявки на кредиты "
                         + "и рассрочки: изучать данные клиента, открывать документы и сверять их с приказами руководства.");
         section(content, "Как принимать решения",
-                "Честных клиентов одобряй, нарушителям отказывай. Выписка, справка о доходе и удостоверение "
+                "У тебя всегда одна заявка. Изучи данные клиента, открой документы и реши: одобрить или отказать. "
+                        + "Следующий клиент приходит сразу после решения, никакой очереди нет, а торопиться не нужно: "
+                        + "важно правильное решение, а не количество. Выписка, справка о доходе и удостоверение "
                         + "открываются кнопками в окне «Заявки» по мере того, как в банке появляются новые документы и приказы.");
         section(content, "Репутация и деньги",
                 "Кредит возвращается не сразу: через несколько игровых часов шеф и коллеги сообщат, вернул клиент "

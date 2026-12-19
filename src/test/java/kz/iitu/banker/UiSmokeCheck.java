@@ -111,7 +111,7 @@ public class UiSmokeCheck extends Application {
             check("в игре на кнопке значок Pause (две полосы), не Play", fx(() -> !(pauseButton().getGraphic() instanceof Polygon)));
 
             // дождаться клиента
-            check("клиент появился в очереди (до 60 с)", waitFor(() -> fx(() -> !engine.queue().isEmpty()), 60000));
+            check("первая заявка появилась сразу после старта смены (до 2 с)", waitFor(() -> fx(() -> engine.activeProperty().get() != null), 2000));
             sleep(500);
             check("значок Pause по центру кнопки", glyphCentered());
             shot("02_requests_light");
@@ -138,13 +138,18 @@ public class UiSmokeCheck extends Application {
             sleep(400);
 
             // 5. рабочее управление ДО паузы (контроль): клавиша A одобряет
-            int q0 = fx(() -> engine.queue().size());
+            Object before = fx(() -> engine.activeProperty().get());
             fx(() -> { fireKey(KeyCode.A); return null; });
-            sleep(300);
-            check("контроль: клавиша A обрабатывает заявку, когда игра идёт", fx(() -> engine.queue().size()) < q0 || q0 == 0);
+            sleep(150);
+            check("контроль: после решения (клавиша A) активной заявки нет, пока идёт анимация", fx(() -> engine.activeProperty().get() == null));
+            check("контроль: виден штамп «ОДОБРЕНО» на время анимации", fx(() -> allTexts().contains("ОДОБРЕНО")));
+            shot("02b_stamp");
+            sleep(1300);
+            Object after = fx(() -> engine.activeProperty().get());
+            check("контроль: следующая заявка появилась сразу после решения (другой клиент)", after != null && after != before);
 
             // 6. пауза
-            check("перед паузой в очереди есть клиент (до 90 с)", waitFor(() -> fx(() -> !engine.queue().isEmpty()), 90000));
+            check("перед паузой есть активная заявка", waitFor(() -> fx(() -> engine.activeProperty().get() != null), 5000));
             int minute0 = fx(() -> engine.minuteProperty().get());
             click(fx(() -> pauseButton()));
             sleep(400);
@@ -156,11 +161,11 @@ public class UiSmokeCheck extends Application {
             check("пауза: центрального модального окна «ПАУЗА» нет", fx(() -> allTexts().stream().noneMatch(s -> s.equals("ПАУЗА") || s.equals("ПРОДОЛЖИТЬ"))));
             check("пауза: затемнение рабочего стола видно", fx(() -> visibleNode(".pause-dim") != null));
             int minuteP = fx(() -> engine.minuteProperty().get());
-            int qP = fx(() -> engine.queue().size());
+            Object activeP = fx(() -> engine.activeProperty().get());
             shot("05_paused");
             sleep(3500);
             check("пауза 3,5 с: игровая минута не изменилась", fx(() -> engine.minuteProperty().get()) == minuteP);
-            check("пауза: размер очереди не изменился (нет новых клиентов)", fx(() -> engine.queue().size()) == qP);
+            check("пауза: активная заявка прежняя (новые клиенты не приходят)", fx(() -> engine.activeProperty().get()) == activeP);
 
             // блокировки в паузе
             click(fx(() -> desktopIcon("Мессенджер")));
@@ -173,13 +178,13 @@ public class UiSmokeCheck extends Application {
             if (approve != null) {
                 click(approve);
                 sleep(300);
-                check("пауза: клик по кнопке «Одобрить» не принимает решение", fx(() -> engine.queue().size()) == qP);
+                check("пауза: клик по кнопке «Одобрить» не принимает решение", fx(() -> engine.activeProperty().get()) == activeP);
             } else {
                 check("пауза: кнопка «Одобрить» найдена", false);
             }
             fx(() -> { fireKey(KeyCode.A); fireKey(KeyCode.D); fireKey(KeyCode.TAB); return null; });
             sleep(300);
-            check("пауза: клавиши A/D/Tab не действуют", fx(() -> engine.queue().size()) == qP && fx(() -> engine.isPaused()));
+            check("пауза: клавиши A/D/Tab не действуют", fx(() -> engine.activeProperty().get()) == activeP && fx(() -> engine.isPaused()));
             Button task = fx(() -> firstTaskButton("Заявки"));
             check("пауза: кнопка окна на панели задач отключена", task != null && fx(task::isDisabled));
 
@@ -204,7 +209,9 @@ public class UiSmokeCheck extends Application {
             check("возобновление: минута не прыгнула (≤ +1 к значению на паузе)", minuteR - minuteP <= 1);
             sleep(2500);
             int dm = fx(() -> engine.minuteProperty().get()) - minuteR;
-            check("после возобновления время идёт штатно (за 2,5 с прошло 1–3 мин, было " + dm + ")", dm >= 1 && dm <= 3);
+            double expectedMin = 2500.0 / kz.iitu.banker.logic.GameConfig.TICK_MILLIS;
+            check("после возобновления время идёт штатно (за 2,5 с прошло " + dm + " мин, ожидалось ≈ "
+                    + String.format("%.1f", expectedMin) + ")", Math.abs(dm - expectedMin) <= 1.5);
             check("возобновление: затемнение исчезло", fx(() -> visibleNode(".pause-dim") == null));
             openCloseByIcon("Мессенджер");
 
