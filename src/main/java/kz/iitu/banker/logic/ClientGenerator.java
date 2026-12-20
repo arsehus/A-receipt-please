@@ -3,6 +3,7 @@ package kz.iitu.banker.logic;
 import kz.iitu.banker.db.Param;
 import kz.iitu.banker.db.ParamDao;
 import kz.iitu.banker.model.Client;
+import kz.iitu.banker.model.Inspection.Field;
 import kz.iitu.banker.model.PersonName;
 import kz.iitu.banker.model.ProductType;
 import kz.iitu.banker.model.TxKind;
@@ -134,7 +135,7 @@ public final class ClientGenerator {
         Param prof = params.pickFresh("PROFESSION", RECENT_WINDOW, rnd);
         Param state = params.pickFresh("STATE", RECENT_WINDOW, rnd);
         // обучающий день: без «закредитованных» состояний, иначе у надёжной заявки анкета выглядела бы подозрительно
-        for (int i = 0; i < 12 && Difficulty.isTutorialDay(day) && state.tag().equals("DEBT"); i++) {
+        for (int i = 0; i < 12 && (day == 1 || day == 2 && !wantBad) && (state.tag().equals("DEBT") || state.value().equals("Платит ипотеку")); i++) {
             state = params.pickFresh("STATE", RECENT_WINDOW, rnd);
         }
         Param reason = params.pickFresh("REASON", RECENT_WINDOW, rnd);
@@ -169,7 +170,7 @@ public final class ClientGenerator {
         }
         c.setMonthlyIncome(income);
         // существующий кредит: у «закредитованных» клиентов в выписке каждый месяц виден платёж по нему
-        boolean indebted = !vip && state.tag().equals("DEBT");
+        boolean indebted = day == 2 ? wantBad : !vip && state.tag().equals("DEBT");
         c.setExistingDebtPayment(indebted ? round((long) (income * (0.15 + 0.15 * rnd.nextDouble())), 1_000) : 0);
 
         // --- продукт: сумма и срок подбираются так, чтобы по умолчанию клиент был «чистым» ---
@@ -194,10 +195,17 @@ public final class ClientGenerator {
         // --- намеренное нарушение одного из действующих приказов ---
         if (wantBad) {
             List<Rule> active = rules.active(day);
-            inject(c, active.get(rnd.nextInt(active.size())).id(), today, stopList);
+            // Часть нарушений возникает из сочетаний суммы, срока, платежей и расходов.
+            int id = active.get(rnd.nextInt(active.size())).id();
+            if (day >= 3 && rnd.nextDouble() < (day == 3 ? .65 : .24)) id = 10;
+            inject(c, id, today, stopList);
         }
 
-        buildStatement(c, life, state, vip);
+        if (day == 2) {
+            c.setOverdueCount(wantBad ? 3 : 0);
+            c.setExistingDebtPayment(wantBad ? round((long)(income * .4), 100) : 0);
+        }
+        buildStatement(c, life, state, vip, day);
         return new Draft(c, prof, state, reason, life);
     }
 
@@ -233,6 +241,7 @@ public final class ClientGenerator {
     private void setAge(Client c, int age, LocalDate today) {
         c.setAge(age);
         LocalDate birth = LocalDate.of(today.getYear() - age, 1 + rnd.nextInt(12), 1 + rnd.nextInt(28));
+        if (birth.plusYears(age).isAfter(today)) birth = birth.minusYears(1);
         c.setBirthDate(Fmt.ddmmyyyy(birth));
     }
 
@@ -314,6 +323,16 @@ public final class ClientGenerator {
                 setAge(c, age, today);
                 c.setIdBirthDate(c.getBirthDate());
             }
+            case 10 -> c.inspection().forge(Field.values()[rnd.nextInt(Field.values().length)]);
+            case 11 -> c.setExistingDebtPayment(round((long)(income * .46), 100));
+            case 14 -> c.setCertEmployer("ТОО «Меридиан»");
+            case 17, 29 -> c.setOverdueCount(2);
+            case 18, 24 -> {
+                c.setExistingDebtPayment(round(income / 5, 100));
+                c.setOverdueCount(1);
+            }
+            case 21 -> c.setIdExpiry(today.plusMonths(1));
+            case 26 -> c.setIdExpiry(today.plusMonths(7));
             default -> { }
         }
     }
@@ -329,20 +348,25 @@ public final class ClientGenerator {
 
     private record Raw(int month, int day, String text, long amount, TxKind kind) {}
 
-    private void buildStatement(Client c, Param life, Param state, boolean vip) {
+    private void buildStatement(Client c, Param life, Param state, boolean vip, int day) {
         long income = c.getMonthlyIncome();
         List<Raw> raws = new ArrayList<>();
         int[] months = {6, 7, 8, 9, 10, 11};
 
+        boolean irregular = day >= 3 && rnd.nextDouble() < .18;
+        boolean gap = day >= 7 && rnd.nextDouble() < .04;
         for (int m : months) {
             long salary = round((long) (income * (0.98 + rnd.nextDouble() * 0.04)), 100);
+            if (irregular) salary = round((long)(income * (m % 2 == 0 ? .8 : 1.2)), 100);
+            if (gap && m == 7) salary = 0;
+            if (gap && m == 8) salary += round((long)(income * (irregular ? 1.2 : 1)), 100);
             String desc = vip ? "Дивиденды " + Fmt.shorten(c.getEmployer(), 12) : "Зарплата " + Fmt.shorten(c.getEmployer(), 12);
-            raws.add(new Raw(m, 3 + rnd.nextInt(5), desc, salary, TxKind.SALARY));
+            if (salary > 0) raws.add(new Raw(m, 3 + rnd.nextInt(5), desc, salary, TxKind.SALARY));
             raws.add(fixedExpense(m, life.tag(), income));
             if (c.getExistingDebtPayment() > 0) {
                 raws.add(new Raw(m, 14, "Платёж по кредиту (другой банк)", -c.getExistingDebtPayment(), TxKind.EXPENSE));
             }
-            int n = 3 + rnd.nextInt(3);
+            int n = day == 2 ? 3 : 3 + rnd.nextInt(3);
             for (int i = 0; i < n; i++) {
                 long amt = round((long) (income * (0.02 + rnd.nextDouble() * 0.06)), 100);
                 raws.add(new Raw(m, 9 + rnd.nextInt(20), SHOPS[rnd.nextInt(SHOPS.length)], -amt, TxKind.EXPENSE));
@@ -359,15 +383,26 @@ public final class ClientGenerator {
         raws.sort(Comparator.comparingInt(Raw::month).thenComparingInt(Raw::day));
 
         long running = Math.max(20_000, round((long) (income * state.num2() * (0.3 + 0.9 * rnd.nextDouble())), 1_000));
-        if (vip) running = income * 2;
+        if (vip || day == 2) running = income * 2;
+        if (day >= 21 && vip && rnd.nextBoolean()) {
+            long reserve = Math.round(c.monthlyPayment() * 1.5);
+            long available = running + raws.stream().mapToLong(Raw::amount).sum();
+            if (available > reserve) raws.add(new Raw(11, 29, "Перевод в филиал", reserve - available, TxKind.EXPENSE));
+        }
+        if (day >= 13 && rnd.nextDouble() < .15) {
+            long available = running + raws.stream().mapToLong(Raw::amount).sum();
+            if (available > 0) raws.add(new Raw(11, 30, "Перевод на другой счёт", -available, TxKind.EXPENSE));
+        }
         c.getStatement().clear();
         for (Raw r : raws) {
             long amt = r.amount();
+            if (r.day() == 30) amt = -running;
             if (running + amt < 0) {
                 // на счёте не хватает денег: трата урезается, но строку с нарушением сохраняем
                 amt = r.kind() == TxKind.EXPENSE ? -Math.max(0, running / 2 / 100 * 100) : -Math.max(0, running);
                 if (amt == 0) continue;
             }
+            if (amt == 0) continue;
             running += amt;
             c.getStatement().add(new Transaction(String.format("%02d.%02d", r.day(), r.month()), r.text(), amt, running, r.kind()));
         }

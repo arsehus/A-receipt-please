@@ -87,7 +87,7 @@ public final class Stage3Checks {
         System.out.println("до миграции: " + java.util.Arrays.toString(before));
 
         try (Database db = new Database(legacy.toString())) {
-            check("существующая база мигрирует до версии 2", db.schemaVersion() == 2);
+            check("существующая база мигрирует до версии 3", db.schemaVersion() == 3);
             try (Connection c = DriverManager.getConnection("jdbc:sqlite:" + legacy)) {
                 boolean same = true;
                 for (int i = 0; i < tables.length; i++) same &= count(c, tables[i]) == before[i];
@@ -95,7 +95,7 @@ public final class Stage3Checks {
                 check("появились таблицы application и reputation_event, столбец loan.application_id",
                         scalar(c, "SELECT COUNT(*) FROM sqlite_master WHERE name IN ('application','reputation_event')") == 2
                                 && scalar(c, "SELECT COUNT(*) FROM pragma_table_info('loan') WHERE name = 'application_id'") == 1);
-                check("записаны версии 1 и 2 в schema_migrations", count(c, "schema_migrations") == 2);
+                check("записаны версии 1–3 в schema_migrations", count(c, "schema_migrations") == 3);
             }
         }
         File bak = WORK.resolve("legacy.db.bak-v1").toFile();
@@ -107,12 +107,12 @@ public final class Stage3Checks {
         }
         long modified = bak.lastModified();
         try (Database db = new Database(legacy.toString())) {
-            check("повторное открытие: версия 2, миграции не повторяются", db.schemaVersion() == 2);
+            check("повторное открытие: версия 3, миграции не повторяются", db.schemaVersion() == 3);
         }
         check("повторное открытие не перезаписало резервную копию", bak.lastModified() == modified);
 
         try (Database db = new Database(WORK.resolve("fresh.db").toString())) {
-            check("новая база создаётся сразу на версии 2, справочник заполнен (72 строки)", db.schemaVersion() == 2
+            check("новая база создаётся сразу на версии 3, справочник заполнен (72 строки)", db.schemaVersion() == 3
                     && count(db.connection(), "param") == 72);
         }
         check("для новой базы резервная копия не создаётся", !new File(WORK.resolve("fresh.db") + ".bak-v0").exists());
@@ -166,7 +166,7 @@ public final class Stage3Checks {
     private static void generatorChecks() throws Exception {
         System.out.println("--- B. генератор клиентов ---");
         Files.deleteIfExists(WORK.resolve("gen.db"));
-        try (Database db = new Database(WORK.resolve("gen.db").toString())) {
+        try (Database db = new Database(":memory:")) {
             RuleBook rules = new RuleBook();
             ClientGenerator gen = new ClientGenerator(new ParamDao(db), rules, new Random(20261218));
             List<Client> list = new ArrayList<>();
@@ -268,7 +268,7 @@ public final class Stage3Checks {
     private static void strategyChecks() throws Exception {
         System.out.println("--- D. формула репутации по стратегиям ---");
         Files.deleteIfExists(WORK.resolve("sim.db"));
-        try (Database db = new Database(WORK.resolve("sim.db").toString())) {
+        try (Database db = new Database(":memory:")) {
             RuleBook rules = new RuleBook();
             Random rnd = new Random(7);
             ClientGenerator gen = new ClientGenerator(new ParamDao(db), rules, rnd);
@@ -309,7 +309,8 @@ public final class Stage3Checks {
     private static double reputationDelta(Client c, boolean approve, Random rnd) {
         if (approve) {
             boolean repaid = rnd.nextDouble() < c.getTruth().repayProbability();
-            return repaid ? (c.isVip() ? ReputationRules.REPAID_VIP : ReputationRules.REPAID) : ReputationRules.DEFAULT;
+            return (repaid ? (c.isVip() ? ReputationRules.REPAID_VIP : ReputationRules.REPAID) : ReputationRules.DEFAULT)
+                    + (c.getTruth().shouldApprove() ? 0 : ReputationRules.BAD_APPROVAL);
         }
         return c.getTruth().shouldApprove() ? ReputationRules.COMPLAINT : 0;
     }
@@ -354,13 +355,13 @@ public final class Stage3Checks {
         check("номер первой заявки дня = 1", fx(() -> engine.applicationNumberProperty().get()) == 1);
 
         // 30 решений: фиксируем задержку между решением и следующей заявкой
-        Random rnd = new Random(5);
+        // Для сценария перехода на следующий день принимаем верные решения. Увольнение проверяет ReleaseChecks.
         List<Long> delays = new ArrayList<>();
         int approvals = 0;
         boolean nullRightAfter = true, numberOk = true;
         for (int i = 0; i < 30; i++) {
             int expectNo = i + 2;
-            boolean approve = rnd.nextBoolean();
+            boolean approve = fx(() -> engine.activeProperty().get().getTruth().shouldApprove());
             if (approve) approvals++;
             int shownBefore = shownAt.size();
             long decidedAt = System.nanoTime();

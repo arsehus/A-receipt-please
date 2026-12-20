@@ -28,7 +28,18 @@ final class Migrations {
 
     static final List<Migration> ALL = List.of(
             new Migration(1, "baseline: исходная схема игры", Migrations::v1),
-            new Migration(2, "архив заявок, события репутации, loan.application_id", Migrations::v2));
+            new Migration(2, "архив заявок, события репутации, loan.application_id", Migrations::v2),
+            new Migration(3, "сверка выписок и финансовый анализ", Migrations::v3));
+
+    private static void v3(Statement st) throws SQLException {
+        st.execute("ALTER TABLE client ADD COLUMN forged_field TEXT");
+        st.execute("ALTER TABLE application ADD COLUMN forged_field TEXT");
+        st.execute("ALTER TABLE application ADD COLUMN checked_fields TEXT");
+        st.execute("ALTER TABLE application ADD COLUMN detected INTEGER");
+        st.execute("ALTER TABLE application ADD COLUMN estimate INTEGER");
+        st.execute("ALTER TABLE application ADD COLUMN monthly_free INTEGER");
+        st.execute("ALTER TABLE application ADD COLUMN pti REAL");
+    }
 
     static final int LATEST = ALL.get(ALL.size() - 1).version();
 

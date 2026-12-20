@@ -102,8 +102,8 @@ public final class Tutorial {
         frame.setFill(javafx.scene.paint.Color.TRANSPARENT);
         frame.setStroke(javafx.scene.paint.Color.web("#ffd24a"));
         frame.setStrokeWidth(3);
-        frame.setArcWidth(16);
-        frame.setArcHeight(16);
+        frame.setArcWidth(0);
+        frame.setArcHeight(0);
         frame.setMouseTransparent(true);
         link.setStroke(javafx.scene.paint.Color.web("#ffd24a"));
         link.setStrokeWidth(3);
@@ -358,8 +358,8 @@ public final class Tutorial {
         frame.setHeight(fh);
 
         Rectangle hole = new Rectangle(fx, fy, fw, fh);
-        hole.setArcWidth(16);
-        hole.setArcHeight(16);
+        hole.setArcWidth(0);
+        hole.setArcHeight(0);
         Shape cut = Shape.subtract(new Rectangle(0, 0, DesktopView.W, DesktopView.H), hole);
         dim.getElements().setAll(((Path) cut).getElements());
 

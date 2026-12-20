@@ -33,6 +33,9 @@ public class Client {
     private long existingDebtPayment;
     /** Скрытая правда о клиенте: игроку не показывается, заполняется генератором. */
     private ClientTruth truth;
+    private final Inspection inspection = new Inspection();
+
+    public Inspection inspection() { return inspection; }
 
     // документы
     private long certIncome;

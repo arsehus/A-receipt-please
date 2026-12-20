@@ -26,20 +26,20 @@ public final class MessengerWindow extends PixelWindow {
     private final VBox messagesBox = new VBox(10);
     private final ScrollPane scroll = new ScrollPane(messagesBox);
     private final Map<Sender, HBox> contacts = new EnumMap<>(Sender.class);
-    private Sender current = Sender.BOSS;
+    private Sender current = Sender.NEWS;
     private final Region repFill = new Region();
     private final Label repText = new Label();
     private final Label repTitle = new Label();
 
     public MessengerWindow(GameEngine engine) {
-        super("Мессенджер", 640, 480);
+        super("Мессенджер", 780, 520);
         this.engine = engine;
 
         // список контактов
         VBox contactList = new VBox(2);
         contactList.getStyleClass().add("panel");
-        contactList.setPrefWidth(200);
-        contactList.setMinWidth(200);
+        contactList.setPrefWidth(274);
+        contactList.setMinWidth(274);
         for (Sender s : Sender.values()) {
             HBox row = contactRow(s);
             contacts.put(s, row);
@@ -86,7 +86,7 @@ public final class MessengerWindow extends PixelWindow {
             }
         });
         addOnShown(() -> {
-            showSender(current);
+            showSender(engine.unreadProperty(Sender.NEWS).get() > 0 ? Sender.NEWS : current);
             updateReputation();
         });
         updateReputation();
@@ -95,7 +95,7 @@ public final class MessengerWindow extends PixelWindow {
 
     private HBox contactRow(Sender s) {
         Node avatar = s == Sender.NEWS ? PixelArt.icon(PixelArt.INFO, 3)
-                : new PixelAvatar(s.avatarSeed(), s.female(), false, 2);
+                : new PixelAvatar(s);
         Label name = new Label(s.displayName());
         name.getStyleClass().add("tiny");
         Label role = new Label(s.role());
@@ -117,6 +117,7 @@ public final class MessengerWindow extends PixelWindow {
 
     private void onMessage(ChatMessage m) {
         if (isShown() && m.sender() == current) {
+            if (messagesBox.getChildren().get(0) instanceof Label) messagesBox.getChildren().clear();
             messagesBox.getChildren().add(bubble(m));
             engine.markRead(current);
             scrollDown();
@@ -150,8 +151,8 @@ public final class MessengerWindow extends PixelWindow {
         text.setWrapText(true);
         text.setMaxWidth(340);
         text.getStyleClass().add("tiny");
-        text.setStyle("-fx-font-size: 12px;");
-        VBox b = new VBox(5, head, text);
+        text.setStyle("-fx-font-size: 9px; -fx-line-spacing: 4px;");
+        VBox b = new VBox(8, head, text, new Label("Репутация " + String.format("%+d", m.delta())));
         b.getStyleClass().add("bubble");
         b.setMaxWidth(370);
         VBox wrap = new VBox(b);

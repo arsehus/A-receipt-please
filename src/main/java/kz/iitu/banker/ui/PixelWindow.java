@@ -67,11 +67,13 @@ public class PixelWindow extends BorderPane {
         titleBar.setOnMouseDragged(e -> {
             if (getParent() == null) return;
             Point2D p = getParent().sceneToLocal(e.getSceneX(), e.getSceneY());
-            double maxX = ((Region) getParent()).getWidth() - 60;
-            double maxY = ((Region) getParent()).getHeight() - 30;
-            setLayoutX(Math.max(-getPrefWidth() + 120, Math.min(maxX, p.getX() - dragDx)));
-            setLayoutY(Math.max(0, Math.min(maxY, p.getY() - dragDy)));
+            position(p.getX() - dragDx, p.getY() - dragDy);
         });
+    }
+
+    private void position(double x, double y) {
+        relocate(Math.max(0, Math.min(DesktopView.W - getPrefWidth(), Math.round(x))),
+                Math.max(0, Math.min(DesktopView.H - DesktopView.TASK_H - getPrefHeight(), Math.round(y))));
     }
 
     public void setTitle(String title) { titleLabel.setText(title); }
@@ -95,8 +97,7 @@ public class PixelWindow extends BorderPane {
         closing = false;
         setMouseTransparent(false);
         if (!target.getChildren().contains(this)) target.getChildren().add(this);
-        setLayoutX(x);
-        setLayoutY(y);
+        position(x, y);
         toFront();
         shown = true;
         for (Runnable r : new java.util.ArrayList<>(shownHooks)) r.run();
@@ -113,8 +114,8 @@ public class PixelWindow extends BorderPane {
             Point2D p = target.sceneToLocal(b.getCenterX(), b.getCenterY());
             originX = p.getX();
             originY = p.getY();
-            tx = originX - (x + w / 2);
-            ty = originY - (y + h / 2);
+            tx = originX - (getLayoutX() + w / 2);
+            ty = originY - (getLayoutY() + h / 2);
             startScale = 0.12;
         }
         if (!animations) {

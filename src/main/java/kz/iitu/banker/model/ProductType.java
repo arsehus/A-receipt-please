@@ -25,6 +25,7 @@ public enum ProductType {
 
     /** Ежемесячный платёж, округлённый до 100 тенге. */
     public long payment(long amount, int termMonths) {
+        if (amount <= 0 || termMonths <= 0) return 0;
         double total = amount * factor(termMonths);
         return Math.round(total / termMonths / 100.0) * 100;
     }

@@ -1,6 +1,7 @@
 package kz.iitu.banker.db;
 
 import kz.iitu.banker.model.Client;
+import kz.iitu.banker.logic.StatementReport;
 import kz.iitu.banker.model.ClientTruth;
 
 import java.sql.PreparedStatement;
@@ -38,8 +39,9 @@ public final class ApplicationDao {
                     "profession, employer, fin_state, reason, life_situation, vip, avatar_seed, product, amount, term, payment," +
                     "actual_income, declared_income, existing_debt_payment, balance, stmt_avg_income, penalty_count," +
                     "suspicious_count, overdue, casino, violated_rules, violations, correct_decision, risk_score, risk_category," +
-                    "repay_probability, player_decision, correct, outcome, will_repay, due_tick, outcome_day) " +
-                    "VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)";
+                    "repay_probability, player_decision, correct, outcome, will_repay, due_tick, outcome_day, " +
+                    "forged_field, checked_fields, detected, estimate, monthly_free, pti) " +
+                    "VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)";
             try (PreparedStatement ps = conn.prepareStatement(sql)) {
                 int i = 1;
                 ps.setLong(i++, c.getId());
@@ -83,7 +85,15 @@ public final class ApplicationDao {
                 ps.setString(i++, approved ? "PENDING" : "NONE");
                 if (approved) ps.setInt(i++, info.willRepay() ? 1 : 0); else ps.setNull(i++, Types.INTEGER);
                 if (approved) ps.setLong(i++, info.dueTick()); else ps.setNull(i++, Types.INTEGER);
-                ps.setNull(i, Types.INTEGER);
+                ps.setNull(i++, Types.INTEGER);
+                var inspection = c.inspection();
+                ps.setString(i++, inspection.forgery() == null ? null : inspection.forgery().name());
+                ps.setString(i++, inspection.progress());
+                ps.setBoolean(i++, inspection.detected());
+                StatementReport analysis = StatementReport.of(c);
+                ps.setInt(i++, analysis.chance());
+                ps.setLong(i++, analysis.free());
+                ps.setDouble(i, analysis.pti());
                 ps.executeUpdate();
             }
             if (decided) {
