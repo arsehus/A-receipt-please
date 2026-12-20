@@ -21,7 +21,7 @@ public final class RuleBook {
 
     public RuleBook() {
         rules.add(new Rule(1, 1, "Платёж",
-                "Ежемесячный платёж не должен превышать 40% среднего дохода по выписке.",
+                "Ежемесячный платёж не должен превышать 40% дохода клиента.",
                 (c, ctx) -> {
                     long avg = c.avgMonthlyIncome();
                     long pay = c.monthlyPayment();

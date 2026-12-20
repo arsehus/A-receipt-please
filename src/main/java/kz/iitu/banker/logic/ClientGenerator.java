@@ -83,12 +83,20 @@ public final class ClientGenerator {
     }
 
     public Client generate(int day, List<PersonName> stopList) {
+        return generate(day, stopList, null);
+    }
+
+    /**
+     * @param forceBad {@code TRUE} - клиент намеренно нарушает приказ, {@code FALSE} - надёжный, {@code null} - по случаю.
+     *                 Нужен обучающему дню: первая заявка надёжная, вторая нет.
+     */
+    public Client generate(int day, List<PersonName> stopList, Boolean forceBad) {
         LocalDate today = Fmt.dateOfDay(day);
         List<String> stopNames = new ArrayList<>();
         for (PersonName n : stopList) stopNames.add(n.full());
         RuleContext ctx = new RuleContext(day, today, stopNames);
 
-        boolean wantBad = rnd.nextDouble() < Difficulty.badChance(day);
+        boolean wantBad = forceBad != null ? forceBad : rnd.nextDouble() < Difficulty.badChance(day);
         boolean vip = rnd.nextDouble() < Difficulty.vipChance(day);
 
         Draft best = null;
@@ -98,7 +106,8 @@ public final class ClientGenerator {
             List<Violation> found = rules.violationsDetailed(d.client, ctx);
             best = d;
             violations = found;
-            if (found.isEmpty() != wantBad) break;
+            // в обучающий день берём только «понятные» заявки: платёж явно ниже или явно выше лимита
+            if (found.isEmpty() != wantBad && (!Difficulty.isTutorialDay(day) || isClearCut(d.client, wantBad))) break;
         }
         // скрытая правда: нарушения приказов, риск, вероятность возврата (игроку не показывается)
         best.client.setTruth(RiskModel.assess(best.client, violations));
@@ -110,6 +119,12 @@ public final class ClientGenerator {
         return best.client;
     }
 
+    /** Обучающий день: надёжный клиент - платёж не выше 33% дохода, опасный - не ниже 55% (лимит приказа - 40%). */
+    private static boolean isClearCut(Client c, boolean bad) {
+        double ratio = c.monthlyPayment() / (double) Math.max(1, c.getMonthlyIncome());
+        return bad ? ratio >= Difficulty.TUTORIAL_BAD_MIN_RATIO : ratio <= Difficulty.TUTORIAL_CLEAN_MAX_RATIO;
+    }
+
     // ------------------------------------------------------------------ сборка черновика
 
     private record Draft(Client client, Param profession, Param state, Param reason, Param life) {}
@@ -118,6 +133,10 @@ public final class ClientGenerator {
                         boolean vip, boolean wantBad, RuleContext ctx) {
         Param prof = params.pickFresh("PROFESSION", RECENT_WINDOW, rnd);
         Param state = params.pickFresh("STATE", RECENT_WINDOW, rnd);
+        // обучающий день: без «закредитованных» состояний, иначе у надёжной заявки анкета выглядела бы подозрительно
+        for (int i = 0; i < 12 && Difficulty.isTutorialDay(day) && state.tag().equals("DEBT"); i++) {
+            state = params.pickFresh("STATE", RECENT_WINDOW, rnd);
+        }
         Param reason = params.pickFresh("REASON", RECENT_WINDOW, rnd);
         Param life = params.pickFresh("LIFE", RECENT_WINDOW, rnd);
 

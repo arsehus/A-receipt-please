@@ -60,6 +60,9 @@ public class UiSmokeCheck extends Application {
         Files.deleteIfExists(dbFile);
         db = new Database(dbFile.toString());
         SettingsDao settings = new SettingsDao(db);
+        // этот тест проверяет рабочий стол, а не обучение (его проверяет Stage4Checks): отмечаем и приветствие, и обучение как пройденные
+        settings.put(DesktopView.WELCOME_SEEN, "true");
+        settings.put("tutorial.done", "true");
         KeyBindings keys = new KeyBindings(settings);
         engine = new GameEngine(db);
         desktop = new DesktopView(engine, settings, keys);
