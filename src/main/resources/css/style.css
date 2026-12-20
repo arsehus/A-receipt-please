@@ -281,3 +281,24 @@
 /* ===== затемнения ===== */
 .dim { -fx-background-color: rgba(10, 45, 90, 0.50); }
 .pause-dim { -fx-background-color: rgba(8, 40, 85, 0.38); }
+
+/* ===== обучение первого дня ===== */
+.tutor-bubble {
+    -fx-background-color: #fff6cf;
+    -fx-background-radius: 10;
+    -fx-border-color: #e0a800;
+    -fx-border-width: 2;
+    -fx-border-radius: 10;
+    -fx-effect: dropshadow(gaussian, rgba(0, 30, 80, 0.45), 12, 0.2, 0, 3);
+}
+.tutor-text { -fx-text-fill: #2b2300; -fx-font-size: 13px; -fx-line-spacing: 3px; }
+.tutor-counter { -fx-text-fill: #8a6a00; -fx-font-weight: bold; }
+.tutor-skip {
+    -fx-background-color: transparent;
+    -fx-text-fill: #8a6a00;
+    -fx-font-size: 11px;
+    -fx-underline: true;
+    -fx-cursor: hand;
+    -fx-padding: 4 2 4 2;
+}
+.tutor-skip:hover { -fx-text-fill: #5a4300; }

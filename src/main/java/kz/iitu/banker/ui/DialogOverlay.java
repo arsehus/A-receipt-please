@@ -47,8 +47,10 @@ public final class DialogOverlay extends StackPane {
             body.setAlignment(Pos.TOP_CENTER);
         }
         for (String line : lines) {
-            Label l = new Label(line);
-            l.getStyleClass().add("body-text");
+            // строка, начинающаяся с «# », - подзаголовок
+            boolean heading = line.startsWith("# ");
+            Label l = new Label(heading ? line.substring(2) : line);
+            l.getStyleClass().add(heading ? "about-heading" : "body-text");
             l.setWrapText(true);
             l.setMaxWidth(Double.MAX_VALUE);
             body.getChildren().add(l);

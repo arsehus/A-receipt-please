@@ -108,8 +108,13 @@ public final class GameEngine {
     private boolean gapDone = true;
 
     // счётчики текущего дня и всей игры
-    private int served, approved, denied, correct, repaid, defaulted, repChange, unfinished;
-    private int tServed, tApproved, tDenied, tCorrect, tRepaid, tDefaulted;
+    private int served, approved, denied, correct, repaid, defaulted, repChange, unfinished, dangerApproved, goodDenied;
+    private int tServed, tApproved, tDenied, tCorrect, tRepaid, tDefaulted, tDangerApproved, tGoodDenied;
+    /** Сколько заявок текущего дня уже запрошено у генератора (нужно обучающему дню: надёжная, затем опасная). */
+    private int generatedToday;
+    private int indexOfGeneration;
+    /** Часы остановлены обучением (это не пауза: интерфейс не блокируется). */
+    private boolean clockHeld;
 
     private Consumer<DaySummary> onDayEnd = s -> { };
     private Consumer<DaySummary> onGameEnd = s -> { };
@@ -147,7 +152,8 @@ public final class GameEngine {
         completedDays.set(0);
         totalTick = 0;
         errorShown = false;
-        tServed = tApproved = tDenied = tCorrect = tRepaid = tDefaulted = 0;
+        tServed = tApproved = tDenied = tCorrect = tRepaid = tDefaulted = tDangerApproved = tGoodDenied = 0;
+        clockHeld = false;
         startDay();
     }
 
@@ -160,7 +166,8 @@ public final class GameEngine {
 
     private void startDay() {
         minute.set(0);
-        served = approved = denied = correct = repaid = defaulted = repChange = unfinished = 0;
+        served = approved = denied = correct = repaid = defaulted = repChange = unfinished = dangerApproved = goodDenied = 0;
+        generatedToday = 0;
         seq = 0;
         applicationNumber.set(0);
         chatIn = 45 + rnd.nextInt(30);
@@ -183,11 +190,24 @@ public final class GameEngine {
             clock.pause();
             if (gap.getStatus() == Animation.Status.RUNNING) gap.pause();
         } else {
-            clock.play();
+            if (!clockHeld) clock.play();
             if (gap.getStatus() == Animation.Status.PAUSED) gap.play();
             tryShow(generation); // заявка могла быть готова во время паузы
         }
     }
+
+    /**
+     * Останавливает игровые часы на время обучения. В отличие от паузы, интерфейс остаётся доступным,
+     * а заявки продолжают приходить: на первом дне обучение не должно съедать время смены.
+     */
+    public void holdClock(boolean hold) {
+        clockHeld = hold;
+        if (!running.get()) return;
+        if (hold) clock.pause();
+        else if (!paused.get()) clock.play();
+    }
+
+    public boolean isClockHeld() { return clockHeld; }
 
     public void togglePause() {
         setPaused(!paused.get());
@@ -257,15 +277,23 @@ public final class GameEngine {
             });
             gap.playFromStart();
         }
+        indexOfGeneration = generatedToday++;
         startGeneration(gen, 0);
+    }
+
+    /** Обучающий день: первая заявка надёжная, вторая - опасная (с красивой анкетой, но неподъёмным платежом), дальше по случаю. */
+    private static Boolean forcedKind(int day, int index) {
+        if (!Difficulty.isTutorialDay(day)) return null;
+        return index == 0 ? Boolean.FALSE : index == 1 ? Boolean.TRUE : null;
     }
 
     private void startGeneration(long gen, int attempt) {
         final int d = day.get();
         final List<PersonName> stops = List.copyOf(stopPersons);
+        final Boolean forceBad = forcedKind(d, indexOfGeneration);
         dbExec.execute(() -> {
             try {
-                Client c = generator.generate(d, stops);
+                Client c = generator.generate(d, stops, forceBad);
                 clients.insert(c);
                 Platform.runLater(() -> onGenerated(gen, c));
             } catch (Throwable t) {
@@ -316,6 +344,8 @@ public final class GameEngine {
         served++; tServed++;
         if (approve) { approved++; tApproved++; } else { denied++; tDenied++; }
         if (right) { correct++; tCorrect++; }
+        if (approve && !shouldApprove) { dangerApproved++; tDangerApproved++; }
+        if (!approve && shouldApprove) { goodDenied++; tGoodDenied++; }
 
         boolean willRepay = false;
         long due = 0;
@@ -516,12 +546,12 @@ public final class GameEngine {
 
     private DaySummary dayStats() {
         return new DaySummary(day.get(), served, approved, denied, correct, repaid, defaulted, unfinished,
-                repChange, reputation.get(), capital.get());
+                repChange, reputation.get(), capital.get(), dangerApproved, goodDenied);
     }
 
     private DaySummary totals() {
         return new DaySummary(TOTAL_DAYS, tServed, tApproved, tDenied, tCorrect, tRepaid, tDefaulted, 0,
-                reputation.get() - START_REPUTATION, reputation.get(), capital.get());
+                reputation.get() - START_REPUTATION, reputation.get(), capital.get(), tDangerApproved, tGoodDenied);
     }
 
     // ------------------------------------------------------------------ доступ для интерфейса

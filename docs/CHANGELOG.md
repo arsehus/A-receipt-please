@@ -92,3 +92,27 @@
 * `javac -Xlint:all`: успешно, предупреждения прежние.
 * `Stage3Checks`: 68 из 68 PASS. `UiSmokeCheck`: 62 из 62 PASS.
 * Не выполнялось: `mvn clean package`, сборка на JavaFX 21, запуск на Windows.
+
+## 2026-12-20 — Этап 4 (первый день: обучение)
+
+Ветка `feature/stage4` (от `main`). Подробности — `docs/STAGE4_DESIGN.md`.
+
+### Добавлено
+* `ui/Tutorial`: интерактивное обучение (8 шагов, рамка-подсветка, стрелка, затемнение, подпись, «Пропустить обучение»); статус `tutorial.done` в `setting`.
+* Окно «Добро пожаловать» (только первый запуск, флаг `welcome.seen`); короткая заставка «НАЧАТЬ СМЕНУ» при следующих запусках.
+* Пункт «Обучение» в меню «ПУСК» (повторное прохождение, с подтверждением).
+* `GameEngine.holdClock/isClockHeld`: остановка часов на время обучения без паузы интерфейса.
+* `RequestsWindow`: блокировка кнопок решения на время чтения подсказок, якоря для подсветки, закрытая кнопка «Выписка (со 2-го дня)», строки «Доход (со слов клиента)» и «Платёж = N% дохода» на дне 1.
+* `ClientGenerator.generate(day, stops, forceBad)`, `Difficulty.isTutorialDay/declaredIncomeShown/TUTORIAL_*`: понятные заявки дня 1 (первая надёжная, вторая опасная, платёж ≤33% / ≥55% дохода, без «закредитованных» состояний).
+* `DaySummary.dangerApproved/goodDenied`; итоги смены: верные решения, ошибки по видам, что открылось, что будет завтра; подсказка «Открыта «Статистика»».
+* `DialogOverlay`: подзаголовки (строка, начинающаяся с «# »); стили обучения в `style.css`.
+* `src/test/java/kz/iitu/banker/Stage4Checks.java`, `docs/STAGE4_DESIGN.md`, `docs/STAGE4_CHECKS.md`.
+
+### Изменено
+* `DocumentKind.STATEMENT`: открытие с 1-го дня перенесено на 2-й (MASTER_SPEC). Текст приказа №1: «40% дохода клиента» (без слов «по выписке»); расчёт верного решения не менялся.
+* `UiSmokeCheck`: заранее отмечает приветствие и обучение пройденными.
+* `README.md`, `docs/IMPLEMENTATION_STATUS.md`.
+
+### Результаты проверок
+* `Stage4Checks`: 60 из 60 PASS. `Stage3Checks`: 68 из 68 PASS. `UiSmokeCheck`: 62 из 62 PASS (headless, JavaFX 11).
+* Не выполнялось: `mvn clean package` (нет доступа к Maven Central), сборка на JavaFX 21, JAR, запуск на Windows.

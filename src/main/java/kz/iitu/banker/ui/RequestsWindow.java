@@ -4,6 +4,8 @@ import javafx.animation.Interpolator;
 import javafx.animation.KeyFrame;
 import javafx.animation.KeyValue;
 import javafx.animation.Timeline;
+import javafx.beans.property.BooleanProperty;
+import javafx.beans.property.SimpleBooleanProperty;
 import javafx.collections.ListChangeListener;
 import javafx.collections.SetChangeListener;
 import javafx.geometry.Insets;
@@ -19,6 +21,7 @@ import javafx.scene.layout.StackPane;
 import javafx.scene.layout.VBox;
 import javafx.util.Duration;
 import kz.iitu.banker.logic.DecisionEvent;
+import kz.iitu.banker.logic.Difficulty;
 import kz.iitu.banker.logic.Fmt;
 import kz.iitu.banker.logic.GameConfig;
 import kz.iitu.banker.logic.GameEngine;
@@ -45,6 +48,14 @@ public final class RequestsWindow extends PixelWindow {
     private Timeline stampAnim;
     private Timeline cardAnim;
     private final Map<DocumentKind, Button> docButtons = new EnumMap<>(DocumentKind.class);
+    /** Обучение временно запрещает решения, пока игрок читает подсказки. */
+    private final BooleanProperty decisionLocked = new SimpleBooleanProperty(false);
+    // элементы текущей карточки (нужны обучению, чтобы подсветить их); пересоздаются вместе с карточкой
+    private Node cardNode;
+    private Node productNode;
+    private Node decisionNode;
+    private Node lockedDocNode;
+    private Node ordersNode;
 
     public RequestsWindow(GameEngine engine, DocHost host, KeyBindings keys) {
         super("Заявки клиентов", 660, 470);
@@ -74,6 +85,7 @@ public final class RequestsWindow extends PixelWindow {
         ordersScroll.setFitToWidth(true);
         ordersScroll.setHbarPolicy(ScrollPane.ScrollBarPolicy.NEVER);
         VBox ordersPanel = new VBox(4);
+        ordersNode = ordersPanel;
         ordersPanel.getStyleClass().add("panel");
         Label oTitle = new Label("ПРИКАЗЫ");
         oTitle.getStyleClass().addAll("tiny", "muted");
@@ -103,12 +115,26 @@ public final class RequestsWindow extends PixelWindow {
     // ------------------------------------------------------------------ действия
 
     public void approve() {
-        engine.decide(true);
+        if (!decisionLocked.get()) engine.decide(true);
     }
 
     public void deny() {
-        engine.decide(false);
+        if (!decisionLocked.get()) engine.decide(false);
     }
+
+    /** Закрывает/открывает кнопки решения (используется обучением). */
+    public void setDecisionLocked(boolean locked) {
+        decisionLocked.set(locked);
+    }
+
+    public boolean isDecisionLocked() { return decisionLocked.get(); }
+
+    // якоря для подсветки в обучении (null, если соответствующего элемента сейчас нет)
+    public Node cardAnchor() { return cardNode; }
+    public Node productAnchor() { return productNode; }
+    public Node decisionAnchor() { return decisionNode; }
+    public Node lockedDocAnchor() { return lockedDocNode; }
+    public Node ordersAnchor() { return ordersNode; }
 
     public Node docAnchor(DocumentKind kind) {
         Button b = docButtons.get(kind);
@@ -169,6 +195,7 @@ public final class RequestsWindow extends PixelWindow {
 
     private void showClient(Client c) {
         docButtons.clear();
+        cardNode = productNode = decisionNode = lockedDocNode = null;
         if (c == null) {
             emptyLabel.setText(engine.isRunning()
                     ? "Подготовка следующей заявки..."
@@ -208,6 +235,18 @@ public final class RequestsWindow extends PixelWindow {
         terms.setWrapText(true);
         VBox product = new VBox(5, prod, terms);
         product.getStyleClass().add("panel-flat");
+        if (Difficulty.declaredIncomeShown(engine.dayProperty().get())) {
+            // пока выписки нет, доход указан в анкете со слов клиента; нагрузка показана как базовое понятие
+            long income = Math.max(1, c.getMonthlyIncome());
+            Label incomeLine = new Label("Доход (со слов клиента): " + Fmt.money(c.getMonthlyIncome()) + "/мес.");
+            incomeLine.getStyleClass().add("tiny");
+            incomeLine.setWrapText(true);
+            long share = Math.round(c.monthlyPayment() * 100.0 / income);
+            Label load = new Label("Платёж = " + share + "% дохода (лимит приказа №1 - 40%)");
+            load.getStyleClass().addAll("tiny", "accent-text");
+            load.setWrapText(true);
+            product.getChildren().addAll(incomeLine, load);
+        }
 
         HBox docs = new HBox(6);
         for (DocumentKind kind : DocumentKind.values()) {
@@ -220,6 +259,18 @@ public final class RequestsWindow extends PixelWindow {
             docButtons.put(kind, b);
             docs.getChildren().add(b);
         }
+        // выписка открывается позже: показываем её закрытой, а не активной
+        for (DocumentKind kind : DocumentKind.values()) {
+            if (kind == DocumentKind.STATEMENT && !engine.isUnlocked(kind)) {
+                Button locked = new Button(kind.shortLabel() + " (со " + kind.unlockDay() + "-го дня)");
+                locked.getStyleClass().add("pixel-button");
+                locked.setStyle("-fx-font-size: 11px; -fx-padding: 6 8;");
+                locked.setFocusTraversable(false);
+                locked.setDisable(true);
+                lockedDocNode = locked;
+                docs.getChildren().add(locked);
+            }
+        }
         refreshDocButtons();
 
         Button approve = new Button("ОДОБРИТЬ" + hint(KeyAction.APPROVE));
@@ -227,14 +278,19 @@ public final class RequestsWindow extends PixelWindow {
         approve.setFocusTraversable(false);
         approve.setPrefWidth(185);
         approve.setOnAction(e -> approve());
+        approve.disableProperty().bind(decisionLocked);
         Button deny = new Button("ОТКАЗАТЬ" + hint(KeyAction.DENY));
         deny.getStyleClass().addAll("pixel-button", "btn-bad");
         deny.setFocusTraversable(false);
         deny.setPrefWidth(185);
         deny.setOnAction(e -> deny());
+        deny.disableProperty().bind(decisionLocked);
         HBox decision = new HBox(10, approve, deny);
 
         box.getChildren().addAll(header, info, product, docs, decision);
+        cardNode = box;
+        productNode = product;
+        decisionNode = decision;
         detailHolder.getChildren().setAll(box, stamp);
     }
 
