@@ -14,6 +14,7 @@ import kz.iitu.banker.logic.GameEngine;
 import kz.iitu.banker.logic.KeyBindings;
 import kz.iitu.banker.ui.DesktopView;
 import kz.iitu.banker.ui.Fonts;
+import javafx.scene.image.Image;
 
 /** Точка входа: открывает базу SQLite, создаёт движок и «монитор» с рабочим столом. */
 public class Main extends Application {
@@ -50,6 +51,8 @@ public class Main extends Application {
 
         Scene scene = new Scene(root, DesktopView.W, DesktopView.H);
         scene.getStylesheets().add(getClass().getResource("/css/style.css").toExternalForm());
+        Image icon = new Image(getClass().getResourceAsStream("/images/icon.png"));
+        stage.getIcons().add(icon);
         desktop.attach(scene);
 
         stage.setTitle("A receipt, please");
