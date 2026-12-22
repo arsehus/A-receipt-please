@@ -19,8 +19,8 @@ public final class ClientDao {
     public void insert(Client c) {
         String sql = "INSERT INTO client(full_name, female, age, birth_date, profession, employer, fin_state, reason," +
                 "life_situation, income, balance, product, amount, term, vip, avatar_seed, overdue, casino," +
-                "cert_income, cert_employer, id_name, id_birth, id_number, id_expiry) " +
-                "VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)";
+                "cert_income, cert_employer, id_name, id_birth, id_number, id_expiry, forged_field) " +
+                "VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)";
         db.transaction(conn -> {
             try (PreparedStatement ps = conn.prepareStatement(sql)) {
                 int i = 1;
@@ -48,6 +48,7 @@ public final class ClientDao {
                 ps.setString(i++, c.getIdBirthDate());
                 ps.setString(i++, c.getIdNumber());
                 ps.setString(i++, c.getIdExpiry().toString());
+                ps.setString(i, c.inspection().forgery() == null ? null : c.inspection().forgery().name());
                 ps.executeUpdate();
             }
             try (Statement st = conn.createStatement(); ResultSet rs = st.executeQuery("SELECT last_insert_rowid()")) {

@@ -15,7 +15,6 @@ import javafx.geometry.Point2D;
 import javafx.geometry.Pos;
 import javafx.scene.Node;
 import javafx.scene.Scene;
-import javafx.scene.image.ImageView;
 import javafx.scene.control.Button;
 import javafx.scene.control.Label;
 import javafx.scene.input.KeyEvent;
@@ -52,7 +51,7 @@ import java.util.Map;
 public final class DesktopView extends Pane implements DocHost {
     public static final double W = 1280;
     public static final double H = 720;
-    private static final double TASK_H = 40;
+    static final double TASK_H = 40;
     /** Ключ настройки: окно «Добро пожаловать» уже показано. */
     public static final String WELCOME_SEEN = "welcome.seen";
 
@@ -89,7 +88,12 @@ public final class DesktopView extends Pane implements DocHost {
     private final MessengerWindow messenger;
     private final KeysWindow keysWindow;
     private final AboutWindow about = new AboutWindow();
-    private final StatsWindow stats = new StatsWindow();
+    private final StatsWindow stats;
+    private final Sound sound;
+    private final javafx.beans.property.IntegerProperty fresh = new javafx.beans.property.SimpleIntegerProperty();
+    private PixelWindow analysis, lens;
+    private final Pane inspectionLayer = layer(false);
+    private final VBox notices = new VBox(5);
     private final SettingsWindow settingsWindow;
     private final Tutorial tutorial;
     private Node messengerIconNode;
@@ -105,6 +109,7 @@ public final class DesktopView extends Pane implements DocHost {
         this.engine = engine;
         this.settings = settings;
         this.keys = keys;
+        setClip(new javafx.scene.shape.Rectangle(W, H));
         setPrefSize(W, H);
         setMinSize(W, H);
         setMaxSize(W, H);
@@ -112,7 +117,27 @@ public final class DesktopView extends Pane implements DocHost {
         requests = new RequestsWindow(engine, this, keys);
         messenger = new MessengerWindow(engine);
         keysWindow = new KeysWindow(keys, requests::refresh);
-        settingsWindow = new SettingsWindow(settings, this::applyTheme);
+        stats = new StatsWindow(engine);
+        sound = new Sound(settings);
+        settingsWindow = new SettingsWindow(settings, this::applyTheme, wallpaper, sound,
+                () -> showSaves(SaveMenu.Mode.SAVE), () -> showSaves(SaveMenu.Mode.LOAD));
+        notices.setMouseTransparent(true);
+        notices.setPrefWidth(420);
+        notices.setLayoutX(W - 435);
+        notices.setLayoutY(38);
+        notices.setAlignment(Pos.TOP_RIGHT);
+        requests.addOnShown(() -> fresh.set(0));
+        engine.activeProperty().addListener((o, a, b) -> {
+            fresh.set(b != null && !requests.isShown() ? 1 : 0);
+            if (b != null && engine.isRunning()) sound.notify(false);
+        });
+        engine.messages().addListener((javafx.collections.ListChangeListener<kz.iitu.banker.model.ChatMessage>) ch -> {
+            while (ch.next()) if (ch.wasAdded() && engine.isRunning()) sound.notify(true);
+        });
+        engine.setOnOutcome(this::toast);
+        engine.reputationProperty().addListener((o, a, b) -> {
+            if (engine.isRunning()) toast("Репутация " + sign(b.intValue() - a.intValue()));
+        });
 
         buildIcons();
         buildTaskbar();
@@ -125,10 +150,10 @@ public final class DesktopView extends Pane implements DocHost {
 
         spots.put(requests, new Spot(windowLayer, 100, 10));
         spots.put(messenger, new Spot(windowLayer, 220, 70));
-        spots.put(stats, new Spot(windowLayer, 380, 120));
+        spots.put(stats, new Spot(windowLayer, 190, 28));
         spots.put(keysWindow, new Spot(windowLayer, 300, 60));
         spots.put(about, new Spot(settingsLayer, 320, 60));
-        spots.put(settingsWindow, new Spot(settingsLayer, 420, 340));
+        spots.put(settingsWindow, new Spot(settingsLayer, 286, 82));
         track(requests, "Заявки");
         track(messenger, "Мессенджер");
         track(stats, "Статистика");
@@ -143,7 +168,7 @@ public final class DesktopView extends Pane implements DocHost {
         hintLayer.getChildren().add(hint);
 
         // порядок слоёв: рабочий стол -> окна -> затемнение паузы -> панель задач -> меню «Пуск» -> системные окна -> диалоги
-        getChildren().addAll(wallpaper, iconLayer, windowLayer, pauseLayer, taskbar, startMenu, tutorialLayer, settingsLayer, hintLayer, dialogLayer);
+        getChildren().addAll(wallpaper, iconLayer, windowLayer, pauseLayer, taskbar, startMenu, tutorialLayer, inspectionLayer, settingsLayer, hintLayer, notices, dialogLayer);
 
         // закрыть выписку и другие документы, когда клиент сменился
         engine.activeProperty().addListener((o, a, b) -> closeDocuments());
@@ -223,7 +248,7 @@ public final class DesktopView extends Pane implements DocHost {
     // ------------------------------------------------------------------ иконки
 
     private void buildIcons() {
-        iconLayer.getChildren().add(placeIcon("icon.requests", PixelArt.REQUESTS, "Заявки", 8, 20, requests, null, null, null));
+        iconLayer.getChildren().add(placeIcon("icon.requests", PixelArt.REQUESTS, "Заявки", 8, 20, requests, Bindings.createIntegerBinding(fresh::get, fresh), null, null));
         IntegerBinding unread = Bindings.createIntegerBinding(() -> {
             int sum = 0;
             for (Sender s : Sender.values()) sum += engine.unreadProperty(s).get();
@@ -305,6 +330,7 @@ public final class DesktopView extends Pane implements DocHost {
     // ------------------------------------------------------------------ панель задач
 
     private void buildTaskbar() {
+        tasks.setAlignment(Pos.CENTER_LEFT);
         taskbar.setPrefSize(W, TASK_H);
         taskbar.setMinSize(W, TASK_H);
         taskbar.setMaxSize(W, TASK_H);
@@ -371,9 +397,15 @@ public final class DesktopView extends Pane implements DocHost {
     private void track(PixelWindow w, String title) {
         Button b = new Button(title);
         b.getStyleClass().add("task-button");
+        if (w == messenger) {
+            b.textProperty().bind(Bindings.createStringBinding(() -> {
+                int n = java.util.Arrays.stream(Sender.values()).mapToInt(s -> engine.unreadProperty(s).get()).sum();
+                return title + (n > 0 ? " +" + n : "");
+            }, unreadProps()));
+        }
         b.setFocusTraversable(false);
         // на паузе кнопки обычных окон недоступны; настройки и «О игре» работают
-        if (spots.get(w).layer() != settingsLayer) b.disableProperty().bind(engine.pausedProperty());
+        if (w != settingsWindow) b.disableProperty().bind(engine.pausedProperty());
         b.setOnAction(e -> {
             Spot s = spots.get(w);
             if (w.isShown() && s.layer().getChildren().get(s.layer().getChildren().size() - 1) != w) w.toFront();
@@ -419,8 +451,12 @@ public final class DesktopView extends Pane implements DocHost {
             engine.togglePause();
         });
 
-        startMenu.getChildren().addAll(
+        Button magnify = menuItem("Лупа", this::showLens);
+        magnify.visibleProperty().bind(engine.dayProperty().greaterThanOrEqualTo(3).and(engine.activeProperty().isNotNull()));
+        magnify.managedProperty().bind(magnify.visibleProperty());
+        startMenu.getChildren().addAll(magnify,
                 menuItem("Настройки", () -> toggleWindow(settingsWindow, null)),
+                menuItem("Управление", () -> toggleWindow(keysWindow, null)),
                 menuItem("О игре", () -> toggleWindow(about, null)),
                 menuItem("Обучение", this::confirmTutorialRestart),
                 pauseItem,
@@ -437,6 +473,7 @@ public final class DesktopView extends Pane implements DocHost {
             hideStartMenu();
             action.run();
         });
+        if (!text.equals("Настройки") && !text.equals("Лупа")) b.disableProperty().bind(engine.pausedProperty());
         return b;
     }
 
@@ -488,6 +525,8 @@ public final class DesktopView extends Pane implements DocHost {
      * перехватывает все клики, кнопка на панели задач меняет значок, кнопки окон в панели задач гаснут.
      */
     private void showPause(boolean paused) {
+        about.setDisable(paused);
+        if (paused) about.close();
         pauseButton.setGraphic(paused ? playGlyph : pauseGlyph);
         pauseButton.setAccessibleText(paused ? "Продолжить" : "Пауза");
         pauseButton.getStyleClass().remove("paused");
@@ -536,28 +575,50 @@ public final class DesktopView extends Pane implements DocHost {
             existing.close();
             return;
         }
-        PixelWindow w = DocumentWindows.create(kind, c, engine.dayProperty().get());
+        PixelWindow w = DocumentWindows.create(kind, c, engine.dayProperty().get(), this::showAnalysis, this::showLens);
         w.addOnShown(() -> openDocs.add(kind));
         w.addOnHidden(() -> {
             if (docWindows.get(kind) == w) openDocs.remove(kind);
         });
         docWindows.put(kind, w);
         Point2D pos = switch (kind) {
-            case STATEMENT -> new Point2D(768, 10);
-            case CERTIFICATE -> new Point2D(768, 380);
+            case STATEMENT -> new Point2D(758, 10);
+            case CERTIFICATE -> new Point2D(754, 355);
             case ID_CARD -> new Point2D(1026, 380);
         };
         w.open(windowLayer, pos.getX(), pos.getY(), source);
     }
 
+    private void showAnalysis() {
+        Client c = engine.activeProperty().get();
+        if (c == null || engine.isPaused() || engine.dayProperty().get() < 2) return;
+        if (analysis == null) analysis = StatementTools.analysis(c);
+        analysis.open(windowLayer, 520, 74);
+    }
+
+    private void showLens() {
+        hideStartMenu();
+        Client c = engine.activeProperty().get();
+        if (c == null || engine.dayProperty().get() < 3) return;
+        if (lens == null) lens = StatementTools.lens(c, engine.dayProperty().get());
+        lens.open(inspectionLayer, 65, 130);
+    }
+
     private void closeDocuments() {
+        if (analysis != null) analysis.close();
+        if (lens != null) lens.close();
+        lens = analysis = null;
         for (PixelWindow w : new ArrayList<>(docWindows.values())) w.close();
     }
 
     // ------------------------------------------------------------------ клавиши
 
     private void onKey(KeyEvent e) {
-        if (keysWindow.isCapturing()) {
+        if (!dialogLayer.getChildren().isEmpty()) {
+            if (!inside(e.getTarget(), dialogLayer) && e.getCode() != javafx.scene.input.KeyCode.TAB) e.consume();
+            return;
+        }
+        if (!engine.isPaused() && keysWindow.isCapturing()) {
             keysWindow.capture(e.getCode());
             e.consume();
             return;
@@ -571,7 +632,7 @@ public final class DesktopView extends Pane implements DocHost {
         if (engine.isPaused()) {
             // в паузе клавиатура не должна «нажимать» окна и документы (Пробел/Enter на кнопке и т. п.)
             Object t = e.getTarget();
-            boolean allowed = inside(t, taskbar) || inside(t, startMenu) || inside(t, settingsLayer) || inside(t, dialogLayer);
+            boolean allowed = inside(t, taskbar) || inside(t, startMenu) || inside(t, settingsLayer) || inside(t, inspectionLayer) || inside(t, dialogLayer);
             if (!allowed) e.consume();
             return;
         }
@@ -597,25 +658,50 @@ public final class DesktopView extends Pane implements DocHost {
 
     // ------------------------------------------------------------------ диалоги
 
-    /** Первый запуск - окно «Добро пожаловать» с вводным текстом; дальше - короткая заставка без длинных объяснений. */
+    public void dispose() { sound.close(); }
+
+    private void toast(String message) {
+        Label item = new Label(message);
+        item.getStyleClass().add("notice");
+        if (notices.getChildren().size() >= 4) notices.getChildren().remove(0);
+        notices.getChildren().add(item);
+        item.setOpacity(0);
+        Timeline t = new Timeline(
+                new KeyFrame(Duration.millis(100), new KeyValue(item.opacityProperty(), 1)),
+                new KeyFrame(Duration.millis(2050), new KeyValue(item.opacityProperty(), 1)),
+                new KeyFrame(Duration.millis(2450), new KeyValue(item.opacityProperty(), 0)));
+        t.setOnFinished(e -> notices.getChildren().remove(item));
+        t.play();
+    }
+
     public void showIntro() {
-        if (settings.getBool(WELCOME_SEEN, false)) showStartScreen();
+        sound.start();
+        showSaves(SaveMenu.Mode.START);
+    }
+
+    private void showSaves(SaveMenu.Mode mode) {
+        new SaveMenu(dialogLayer, engine, tutorial, mode, this::beginNewGame, progress -> {
+            tutorial.stop();
+            closeDocuments();
+            notices.getChildren().clear();
+            messenger.close();
+            stats.close();
+            settingsWindow.close();
+            Spot spot = spots.get(requests);
+            requests.open(windowLayer, spot.x(), spot.y());
+            tutorial.resume(progress);
+            engine.setPaused(false);
+            toast("Игра загружена");
+        }, this::toast).show();
+    }
+
+    private void beginNewGame() {
+        if (settings.getBool(WELCOME_SEEN, false)) startGame();
         else showWelcome();
     }
 
-    private Node splashHeader(double width, double height) {
-        javafx.scene.image.Image splash = Assets.image("splash");
-        if (splash == null) return null;
-        ImageView v = new ImageView(splash);
-        v.setPreserveRatio(true); // пропорции заставки не искажаются
-        v.setSmooth(true);
-        v.setFitWidth(width);
-        v.setFitHeight(height);
-        return v;
-    }
-
     private void showWelcome() {
-        DialogOverlay.show(dialogLayer, "ДОБРО ПОЖАЛОВАТЬ", splashHeader(240, 110), List.of(
+        DialogOverlay.show(dialogLayer, "ДОБРО ПОЖАЛОВАТЬ", null, List.of(
                 "# Вы - сотрудник кредитного отдела",
                 "В «Алтын Банке» клиенты просят кредит или рассрочку. Заявка всегда одна: решите по ней - появится следующая. Очереди нет.",
                 "# Как принять решение",
@@ -631,15 +717,11 @@ public final class DesktopView extends Pane implements DocHost {
                 }, null, null);
     }
 
-    private void showStartScreen() {
-        DialogOverlay.show(dialogLayer, "A RECEIPT, PLEASE", splashHeader(540, 280), List.of(
-                "Смена начинается. Один день - " + (GameConfig.DAY_SECONDS / 60) + " минут, всего 30 дней. Удачи."),
-                "НАЧАТЬ СМЕНУ", this::startGame, null, null);
-    }
-
     private void startGame() {
         closeDocuments();
         tutorial.stop();
+        notices.getChildren().clear();
+        messenger.close();
         engine.newGame();
         Spot spot = spots.get(requests);
         requests.open(windowLayer, spot.x(), spot.y());
@@ -649,7 +731,7 @@ public final class DesktopView extends Pane implements DocHost {
     private void confirmTutorialRestart() {
         boolean wasPaused = engine.isPaused();
         engine.setPaused(true);
-        DialogOverlay.show(dialogLayer, "ОБУЧЕНИЕ", List.of("Начать новую игру и пройти обучение заново? Весь прогресс будет потерян."),
+        DialogOverlay.show(dialogLayer, "ОБУЧЕНИЕ", List.of("Начать новую игру и пройти обучение заново? Несохранённый прогресс будет потерян."),
                 "ДА, ЗАНОВО", () -> {
                     settings.put(Tutorial.KEY_DONE, "false");
                     startGame();
@@ -662,7 +744,7 @@ public final class DesktopView extends Pane implements DocHost {
         boolean wasPaused = engine.isPaused();
         engine.setPaused(true);
         // «Отмена» возвращает игру в то состояние, в котором она была до вопроса
-        DialogOverlay.show(dialogLayer, "НОВАЯ ИГРА", List.of("Начать заново? Весь прогресс будет потерян."),
+        DialogOverlay.show(dialogLayer, "НОВАЯ ИГРА", List.of("Начать заново? Несохранённый прогресс будет потерян."),
                 "ДА, ЗАНОВО", this::startGame, "ОТМЕНА", () -> {
                     if (!wasPaused) engine.setPaused(false);
                 });
@@ -688,7 +770,7 @@ public final class DesktopView extends Pane implements DocHost {
                 + "). Количество на репутацию не влияет, важно качество.");
         lines.add("Исходы кредитов за день: вернули " + s.repaid() + ", не вернули " + s.defaulted() + ".");
         lines.add("Репутация: " + s.reputation() + " (" + sign(s.repChange()) + ")."
-                + (first ? " Она растёт, когда клиенты возвращают деньги, и падает, когда не возвращают: о каждом исходе напишут в мессенджере." : ""));
+                + (first ? " Она растёт, когда клиенты возвращают деньги, и падает, когда не возвращают: исходы видны в уведомлениях. Ноль к концу дня означает увольнение." : ""));
         lines.add("Капитал банка: " + Fmt.money(s.capital()));
         if (first) {
             lines.add("# Что открылось");
@@ -698,22 +780,23 @@ public final class DesktopView extends Pane implements DocHost {
             if (k.unlockDay() == s.day() + 1) lines.add("Завтра к заявкам добавится документ: «" + k.label() + "».");
         }
         if (!engine.rules().unlockedOn(s.day() + 1).isEmpty()) {
-            lines.add("Шеф сообщил: завтра ожидаются новые приказы.");
+            lines.add("Утром проверьте новый приказ в «Новостях банка».");
         }
         DialogOverlay.show(dialogLayer, "ДЕНЬ " + s.day() + " ЗАВЕРШЁН", lines, "К СЛЕДУЮЩЕМУ ДНЮ", () -> {
             engine.beginNextDay();
-            if (first) showHint("Открыта «Статистика»", 108, 256);
+            if (first) showHint("Открыта «Статистика»", 110, 565);
         });
     }
 
     private void showGameEnd(DaySummary s) {
         int pct = s.served() == 0 ? 0 : Math.round(s.correct() * 100f / s.served());
         List<String> lines = List.of(
-                "Все 30 рабочих дней позади.",
+                engine.isFired() ? "В конце смены ваша репутация равна нулю. Сдайте пропуск. День " + s.day() + "."
+                        : "Все 30 рабочих дней позади.",
                 "Обслужено: " + s.served() + ", верных решений: " + s.correct() + " (" + pct + "%)",
                 "Кредитов возвращено: " + s.repaid() + ", не возвращено: " + s.defaulted(),
                 "Итоговая репутация: " + s.reputation() + " - «" + ReputationTier.of(s.reputation()).title() + "»",
                 "Капитал банка: " + Fmt.money(s.capital()));
-        DialogOverlay.show(dialogLayer, "СМЕНА ОКОНЧЕНА", lines, "НОВАЯ ИГРА", this::startGame, "ВЫЙТИ", Platform::exit);
+        DialogOverlay.show(dialogLayer, engine.isFired() ? "ВЫ УВОЛЕНЫ" : "СМЕНА ОКОНЧЕНА", lines, "НОВАЯ ИГРА", this::startGame, "ВЫЙТИ", Platform::exit);
     }
 }

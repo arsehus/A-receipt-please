@@ -101,13 +101,9 @@ public class UiSmokeCheck extends Application {
                 String l = s.toLowerCase();
                 return l.contains("банкир") || l.contains("banker");
             }));
-            check("приветствие с названием показано", texts.contains("A RECEIPT, PLEASE"));
-            check("на приветствии нет кнопки паузы", !pauseButtonVisible());
-            shot("01_intro");
-
-            // 2. старт смены
-            click(fx(() -> button("НАЧАТЬ СМЕНУ")));
-            sleep(900);
+            check("При запуске можно выбрать новую игру", !fx(() -> engine.isRunning()) && texts.contains("НОВАЯ ИГРА"));
+            click(fx(() -> button("НОВАЯ ИГРА")));
+            sleep(700);
             check("смена идёт после старта", fx(() -> engine.isRunning()));
             check("окно «Заявки клиентов» открылось", titles().contains("Заявки клиентов"));
             check("кнопка паузы появилась, без текста", pauseButtonVisible() && fx(() -> pauseButton().getText() == null || pauseButton().getText().isEmpty()));
@@ -199,8 +195,7 @@ public class UiSmokeCheck extends Application {
             shot("06_paused_settings");
             clickStart("О игре");
             sleep(600);
-            check("пауза: «О игре» открывается через «Пуск»", titles().contains("О игре"));
-            closeWindow("О игре");
+            check("пауза: «О игре» заблокировано", !titles().contains("О игре"));
             closeWindow("Настройки");
             sleep(500);
 

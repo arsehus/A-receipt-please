@@ -71,6 +71,20 @@ public final class Assets {
         return null;
     }
 
+    static java.util.List<Path> files(String folder, String extensions) {
+        init();
+        Path path = dir == null ? Path.of(folder) : dir.resolveSibling(folder);
+        if (!Files.isDirectory(path)) return java.util.List.of();
+        try (var stream = Files.list(path)) {
+            return stream.filter(Files::isRegularFile)
+                    .filter(p -> p.getFileName().toString().matches("(?i).+\\.(" + extensions + ")"))
+                    .sorted().toList();
+        } catch (IOException e) {
+            System.err.println(e.getMessage());
+            return java.util.List.of();
+        }
+    }
+
     /** Картинка по логическому ключу или null, если файл не назначен или не читается. */
     public static synchronized Image image(String key) {
         init();
@@ -109,7 +123,7 @@ public final class Assets {
         Rectangle2D bounds = opaqueBounds(prepared);
         if (bounds != null) v.setViewport(bounds);
         v.setPreserveRatio(true);
-        v.setSmooth(true);
+        v.setSmooth(false);
         v.setFitWidth(box);
         v.setFitHeight(box);
         return v;

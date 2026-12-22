@@ -1,14 +1,13 @@
 package kz.iitu.banker.logic;
 
 import kz.iitu.banker.model.Client;
+import kz.iitu.banker.model.ProductType;
+import kz.iitu.banker.model.TxKind;
 
 import java.util.ArrayList;
 import java.util.List;
 
-/**
- * Свод приказов. Как в Papers, Please: каждые несколько дней добавляется новое правило
- * (и вместе с ним — новый документ), поэтому проверять клиента становится всё сложнее.
- */
+/** Каждый день открывается один новый приказ. Номера прежних приказов сохранены для архива. */
 public final class RuleBook {
     public static final double MAX_PAYMENT_RATIO = 0.40;
     public static final int MAX_PENALTIES = 2;
@@ -70,6 +69,75 @@ public final class RuleBook {
         rules.add(new Rule(9, 24, "Возраст",
                 "Клиент должен быть в возрасте от 21 до 65 лет.",
                 (c, ctx) -> c.getAge() < MIN_AGE || c.getAge() > MAX_AGE ? "возраст " + c.getAge() + " лет" : null));
+        rules.add(new Rule(10, 3, "Подлинность",
+                "Сверяйте выписку лупой. Любое расхождение с реестром — отказ.",
+                (c, ctx) -> c.inspection().forgery() != null ? "Подлинность" : null));
+        rules.add(new Rule(11, 5, "Долги",
+                "Все платежи по кредитам вместе с новым — до 50% среднего дохода.",
+                (c, ctx) -> c.getExistingDebtPayment() + c.monthlyPayment() > c.avgMonthlyIncome() * .5 ? "Долги" : null));
+        rules.add(new Rule(12, 7, "Стаж поступлений",
+                "Нет зарплаты или дивидендов хотя бы в одном месяце — отказ.",
+                (c, ctx) -> StatementReport.of(c).months().stream().anyMatch(m -> m.in() == 0) ? "Стаж поступлений" : null));
+        rules.add(new Rule(13, 8, "Остаток",
+                "После расходов и нового платежа средний остаток не может быть отрицательным.",
+                (c, ctx) -> StatementReport.of(c).free() < 0 ? "Остаток" : null));
+        rules.add(new Rule(14, 10, "Работодатель",
+                "Место работы в справке и анкете должно совпадать.",
+                (c, ctx) -> !c.getEmployer().equals(c.getCertEmployer()) ? "Работодатель" : null));
+        rules.add(new Rule(15, 11, "Короткий срок",
+                "На срок до 6 месяцев платёж не выше 30% среднего дохода.",
+                (c, ctx) -> c.getTermMonths() <= 6 && c.monthlyPayment() > .30 * c.avgMonthlyIncome() ? "Короткий срок" : null));
+        rules.add(new Rule(16, 13, "Резерв",
+                "На счёте должно остаться не меньше одного нового платежа.",
+                (c, ctx) -> c.getBalance() < c.monthlyPayment() ? "Резерв" : null));
+        rules.add(new Rule(17, 14, "Штрафы осенью",
+                "Два штрафа или больше за сентябрь–ноябрь — отказ.",
+                (c, ctx) -> c.getStatement().stream().filter(t -> t.kind() == TxKind.PENALTY && t.date().substring(3).compareTo("09") >= 0).count() >= 2 ? "Штрафы осенью" : null));
+        rules.add(new Rule(18, 15, "Рассрочка",
+                "Рассрочка только без действующего кредита.",
+                (c, ctx) -> c.getProduct() == ProductType.INSTALLMENT && c.getExistingDebtPayment() > 0 ? "Рассрочка" : null));
+        rules.add(new Rule(19, 17, "Длинный кредит",
+                "При сроке свыше 36 месяцев нужен стабильный доход по анализу.",
+                (c, ctx) -> c.getTermMonths() > 36 && !StatementReport.of(c).regular() ? "Длинный кредит" : null));
+        rules.add(new Rule(20, 18, "Размер кредита",
+                "Сумма не должна превышать 9 среднемесячных доходов.",
+                (c, ctx) -> c.getAmount() > 9 * c.avgMonthlyIncome() ? "Размер кредита" : null));
+        rules.add(new Rule(21, 19, "Документ",
+                "Если удостоверение истекает в ближайшие 3 месяца — отказ.",
+                (c, ctx) -> c.getIdExpiry().isBefore(ctx.today().plusMonths(3)) ? "Документ" : null));
+        rules.add(new Rule(22, 21, "VIP",
+                "Для VIP требуется резерв на счёте от трёх новых платежей.",
+                (c, ctx) -> c.isVip() && c.getBalance() < 3 * c.monthlyPayment() ? "VIP" : null));
+        rules.add(new Rule(23, 22, "Обязательные траты",
+                "Обязательные расходы без долгов — до 25% среднего дохода.",
+                (c, ctx) -> StatementReport.of(c).fixed() > .25 * c.avgMonthlyIncome() ? "Обязательные траты" : null));
+        rules.add(new Rule(24, 23, "Повторный долг",
+                "При действующем кредите даже один штраф — отказ.",
+                (c, ctx) -> c.getExistingDebtPayment() > 0 && c.penaltyCount() > 0 ? "Повторный долг" : null));
+        rules.add(new Rule(25, 25, "Ноябрь",
+                "Расходы ноября выше поступлений ноября — отказ.",
+                (c, ctx) -> deficitInNovember(c) ? "Ноябрь" : null));
+        rules.add(new Rule(26, 26, "Срок действия",
+                "На срок свыше 24 месяцев нужен документ, действующий ещё минимум год.",
+                (c, ctx) -> c.getTermMonths() > 24 && c.getIdExpiry().isBefore(ctx.today().plusYears(1)) ? "Срок действия" : null));
+        rules.add(new Rule(27, 27, "Первый взнос",
+                "Для рассрочки на счёте нужно от 25% суммы покупки.",
+                (c, ctx) -> c.getProduct() == ProductType.INSTALLMENT && c.getBalance() < c.getAmount() * .25 ? "Первый взнос" : null));
+        rules.add(new Rule(28, 28, "Нерегулярный доход",
+                "При нестабильном доходе новый платёж — до 20% среднего дохода.",
+                (c, ctx) -> !StatementReport.of(c).regular() && c.monthlyPayment() > .2 * c.avgMonthlyIncome() ? "Нерегулярный доход" : null));
+        rules.add(new Rule(29, 29, "Лимит по штрафам",
+                "При двух штрафах сумма не выше одного среднего дохода.",
+                (c, ctx) -> c.penaltyCount() >= 2 && c.getAmount() > c.avgMonthlyIncome() ? "Лимит по штрафам" : null));
+        rules.add(new Rule(30, 30, "Запас прочности",
+                "По анализу должно оставаться хотя бы 5% дохода после нового платежа.",
+                (c, ctx) -> StatementReport.of(c).free() < c.avgMonthlyIncome() * .05 ? "Запас прочности" : null));
+        rules.sort(java.util.Comparator.comparingInt(Rule::unlockDay));
+    }
+
+    private static boolean deficitInNovember(Client c) {
+        StatementReport.Month m = StatementReport.of(c).months().get(5);
+        return m.out() > m.in();
     }
 
     public List<Rule> all() {

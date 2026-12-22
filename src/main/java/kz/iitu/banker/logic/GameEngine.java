@@ -21,6 +21,8 @@ import kz.iitu.banker.db.ClientDao;
 import kz.iitu.banker.db.Database;
 import kz.iitu.banker.db.Loan;
 import kz.iitu.banker.db.ParamDao;
+import kz.iitu.banker.db.Portfolio;
+import kz.iitu.banker.db.SaveDao;
 import kz.iitu.banker.model.ChatMessage;
 import kz.iitu.banker.model.Client;
 import kz.iitu.banker.model.ClientTruth;
@@ -32,10 +34,11 @@ import kz.iitu.banker.model.Sender;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.EnumMap;
-import java.util.HashMap;
+
 import java.util.List;
 import java.util.Map;
 import java.util.Random;
+import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.TimeUnit;
@@ -64,10 +67,11 @@ public final class GameEngine {
     private final Database db;
     private final ClientDao clients;
     private final ApplicationDao applications;
+    private final SaveDao saves;
     private final RuleBook rules = new RuleBook();
     private final Random rnd = new Random();
     private final ClientGenerator generator;
-    private final ChatScript script = new ChatScript(rnd);
+    private ChatScript script = new ChatScript(rnd);
     private final Timeline clock;
     /** Короткая пауза между решением и следующей заявкой (анимация штампа); замирает вместе с игрой. */
     private final PauseTransition gap = new PauseTransition(Duration.millis(GameConfig.DECISION_PAUSE_MS));
@@ -99,12 +103,17 @@ public final class GameEngine {
 
     private long totalTick;
     private int chatIn;
+    private Sender nextSpeaker;
+    private final java.util.Set<Integer> reported = new java.util.HashSet<>();
+    private boolean fired;
+    public boolean isFired() { return fired; }
     private int seq;
     private int shownMinute;
 
     // подготовка следующей заявки (только FX-поток)
     private long generation;
     private Client readyClient;
+    private CompletableFuture<Client> generated;
     private boolean gapDone = true;
 
     // счётчики текущего дня и всей игры
@@ -125,6 +134,7 @@ public final class GameEngine {
         this.db = db;
         this.clients = new ClientDao(db);
         this.applications = new ApplicationDao(db);
+        this.saves = new SaveDao(db);
         this.generator = new ClientGenerator(new ParamDao(db), rules, rnd);
         for (Sender s : Sender.values()) unread.put(s, new SimpleIntegerProperty(0));
         clock = new Timeline(new KeyFrame(Duration.millis(GameConfig.TICK_MILLIS), e -> tick()));
@@ -140,6 +150,8 @@ public final class GameEngine {
         readyClient = null;
         dbRun("сброс партии", db::resetGame); // выполнится раньше генерации первого клиента (общая очередь потока БД)
         active.set(null);
+        lastDecision.set(null);
+        script = new ChatScript(rnd);
         pendingLoans.clear();
         messages.clear();
         for (IntegerProperty p : unread.values()) p.set(0);
@@ -152,13 +164,99 @@ public final class GameEngine {
         completedDays.set(0);
         totalTick = 0;
         errorShown = false;
+        fired = false;
         tServed = tApproved = tDenied = tCorrect = tRepaid = tDefaulted = tDangerApproved = tGoodDenied = 0;
         clockHeld = false;
         startDay();
     }
 
+    // Снимок делаем на паузе. Все операции с архивом проходят через ту же очередь, что и решения.
+    public List<SaveDao.Entry> saves() { return saves.list(); }
+
+    public CompletableFuture<Void> deleteSave(long id) {
+        return CompletableFuture.runAsync(() -> saves.delete(id), dbExec);
+    }
+
+    public CompletableFuture<Long> saveGame(String name, GameState.TutorialProgress tutorial) {
+        if (!isRunning() || !isPaused()) throw new IllegalStateException("Для сохранения остановите смену");
+        // Между штампом и показом следующей анкеты её генерация ещё может быть в очереди.
+        return generated.thenApply(client -> {
+            Map<Sender, Integer> counts = new EnumMap<>(Sender.class);
+            unread.forEach((sender, count) -> counts.put(sender, count.get()));
+            return new GameState(1, dayStats(), totals(), minute.get(), totalTick, seq, shownMinute,
+                    client, active.get() == null, pendingLoans, stopPersons, messages, counts,
+                    chatIn, nextSpeaker, reported, tutorial);
+        }).thenApplyAsync(state -> saves.create(name, state), dbExec);
+    }
+
+    public CompletableFuture<GameState.TutorialProgress> loadGame(long id) {
+        if (isRunning() && !isPaused()) throw new IllegalStateException("Для загрузки остановите смену");
+        return CompletableFuture.supplyAsync(() -> saves.restore(id), dbExec)
+                .thenApplyAsync(state -> {
+                    restore(state);
+                    return state.tutorial();
+                }, Platform::runLater);
+    }
+
+    /** После загрузки остаёмся на паузе до обновления окон и подсказок обучения. */
+    private void restore(GameState state) {
+        clock.stop();
+        gap.stop();
+        generation++;
+        running.set(false);
+        paused.set(true);
+        clockHeld = fired = errorShown = false;
+        active.set(null);
+        lastDecision.set(null);
+        DaySummary d = state.today();
+        day.set(d.day());
+        completedDays.set(d.day() - 1);
+        minute.set(state.minute());
+        totalTick = state.totalTick();
+        reputation.set(d.reputation());
+        capital.set(d.capital());
+        served = d.served();
+        approved = d.approved();
+        denied = d.denied();
+        correct = d.correct();
+        repaid = d.repaid();
+        defaulted = d.defaulted();
+        repChange = d.repChange();
+        unfinished = d.unfinished();
+        dangerApproved = d.dangerApproved();
+        goodDenied = d.goodDenied();
+        DaySummary t = state.totals();
+        tServed = t.served();
+        tApproved = t.approved();
+        tDenied = t.denied();
+        tCorrect = t.correct();
+        tRepaid = t.repaid();
+        tDefaulted = t.defaulted();
+        tDangerApproved = t.dangerApproved();
+        tGoodDenied = t.goodDenied();
+        pendingLoans.clear();
+        pendingLoans.addAll(state.pendingLoans());
+        stopPersons = state.stopPersons();
+        stopNames.setAll(stopPersons.stream().map(PersonName::full).toList());
+        script = new ChatScript(rnd);
+        chatIn = state.chatIn();
+        nextSpeaker = state.nextSpeaker();
+        reported.clear();
+        reported.addAll(state.reported());
+        messages.setAll(state.messages());
+        unread.forEach((sender, count) -> count.set(state.unread().getOrDefault(sender, 0)));
+        applicationNumber.set(seq = state.seq());
+        shownMinute = state.shownMinute();
+        generatedToday = served + 1;
+        gapDone = true;
+        generated = CompletableFuture.completedFuture(state.client());
+        readyClient = state.waiting() ? state.client() : null;
+        if (!state.waiting()) active.set(state.client());
+        running.set(true);
+    }
+
     public void beginNextDay() {
-        if (day.get() < TOTAL_DAYS) {
+        if (!running.get() && !fired && day.get() < TOTAL_DAYS) {
             day.set(day.get() + 1);
             startDay();
         }
@@ -170,7 +268,9 @@ public final class GameEngine {
         generatedToday = 0;
         seq = 0;
         applicationNumber.set(0);
-        chatIn = 45 + rnd.nextInt(30);
+        chatIn = chatDelay();
+        reported.clear();
+        nextSpeaker = rnd.nextBoolean() ? Sender.DINARA : Sender.VADIM;
         if (day.get() >= 12) {
             stopPersons = generator.randomStopList(5);
             List<String> names = new ArrayList<>();
@@ -221,8 +321,9 @@ public final class GameEngine {
         minute.set(minute.get() + 1);
         processLoans();
         if (--chatIn <= 0) {
-            chatter();
-            chatIn = 70 + rnd.nextInt(70);
+            post(nextSpeaker, script.line(nextSpeaker, tier()), 0);
+            nextSpeaker = nextSpeaker == Sender.DINARA ? Sender.VADIM : Sender.DINARA;
+            chatIn = chatDelay();
         }
         if (minute.get() >= GameConfig.WORK_DAY_MINUTES) endDay();
     }
@@ -243,7 +344,6 @@ public final class GameEngine {
             ApplicationDao.ArchiveInfo info = new ApplicationDao.ArchiveInfo(day.get(), seq, shownMinute,
                     GameConfig.WORK_DAY_MINUTES, ApplicationDao.ArchiveInfo.EXPIRED, null, null, false, 0, null);
             dbRun("сохранить незавершённую заявку", () -> applications.archive(open, info));
-            post(Sender.BOSS, script.line(Sender.BOSS, ChatScript.Event.UNFINISHED, tier(), vars("c", open.getFullName())));
         }
         dbRun("очистка активной заявки", clients::deleteAll);
 
@@ -252,6 +352,9 @@ public final class GameEngine {
             rest.sort(Comparator.comparingLong(Loan::dueTick));
             pendingLoans.clear();
             for (Loan l : rest) resolveLoan(l);
+        }
+        fired = reputation.get() == 0;
+        if (fired || day.get() >= TOTAL_DAYS) {
             onGameEnd.accept(totals());
         } else {
             onDayEnd.accept(dayStats());
@@ -278,11 +381,13 @@ public final class GameEngine {
             gap.playFromStart();
         }
         indexOfGeneration = generatedToday++;
+        generated = new CompletableFuture<>();
         startGeneration(gen, 0);
     }
 
     /** Обучающий день: первая заявка надёжная, вторая - опасная (с красивой анкетой, но неподъёмным платежом), дальше по случаю. */
     private static Boolean forcedKind(int day, int index) {
+        if (day == 2) return index == 0 ? Boolean.TRUE : index == 1 ? Boolean.FALSE : null;
         if (!Difficulty.isTutorialDay(day)) return null;
         return index == 0 ? Boolean.FALSE : index == 1 ? Boolean.TRUE : null;
     }
@@ -303,18 +408,20 @@ public final class GameEngine {
     }
 
     private void onGenerated(long gen, Client c) {
-        if (gen != generation || !running.get()) {
-            dbRun("удаление неиспользованного клиента", () -> clients.delete(c.getId()));
-            return;
-        }
+        // Сброс, конец дня и загрузка уже очищают старую заявку в очереди БД.
+        if (gen != generation || !running.get()) return;
         readyClient = c;
+        generated.complete(c);
         tryShow(gen);
     }
 
     private void onGenerationFailed(long gen, int attempt, Throwable t) {
         if (gen != generation) return;
         if (attempt < GameConfig.GENERATION_RETRIES) startGeneration(gen, attempt + 1);
-        else reportError("Не удалось подготовить заявку", t);
+        else {
+            generated.completeExceptionally(t);
+            reportError("Не удалось подготовить заявку", t);
+        }
     }
 
     /** Показывает готового клиента, когда анимация закончилась, игра не на паузе и смена идёт. */
@@ -326,6 +433,8 @@ public final class GameEngine {
         applicationNumber.set(seq);
         shownMinute = minute.get();
         active.set(c);
+        if (c.isVip()) post(Sender.BOSS, "К тебе " + c.getFullName()
+                + ". Сумма " + Fmt.money(c.getAmount()) + ". Документы проверь лично. За убыток отвечаешь ты.", 0);
     }
 
     // ------------------------------------------------------------------ решение игрока
@@ -360,23 +469,15 @@ public final class GameEngine {
         ApplicationDao.ArchiveInfo info = new ApplicationDao.ArchiveInfo(day.get(), seq, shownMinute, minute.get(),
                 ApplicationDao.ArchiveInfo.DECIDED, approve, right, willRepay, due, note);
 
+        dbRun("сохранить решение", () -> applications.archive(c, info));
         active.set(null);
         lastDecision.set(new DecisionEvent(c, approve));
-        dbRun("сохранить решение", () -> applications.archive(c, info));
-        if (!approve && shouldApprove) complaint(c);
-        requestNextApplication(true);
-    }
-
-    private void complaint(Client c) {
-        changeReputation(ReputationRules.COMPLAINT, "COMPLAINT", c.getId());
-        if (c.isVip()) {
-            long loss = Math.round(c.getAmount() * VIP_MISSED);
-            capital.set(capital.get() - loss);
-            post(Sender.BOSS, script.line(Sender.BOSS, ChatScript.Event.VIP_DENIED, tier(),
-                    vars("c", c.getFullName(), "g", Fmt.money(loss))));
-        } else {
-            post(Sender.BOSS, script.line(Sender.BOSS, ChatScript.Event.COMPLAINT, tier(), vars("c", c.getFullName())));
+        if (approve && !shouldApprove) changeReputation(ReputationRules.BAD_APPROVAL, "BAD_APPROVAL", c.getId());
+        if (!approve && shouldApprove) {
+            changeReputation(ReputationRules.COMPLAINT, "COMPLAINT", c.getId());
+            if (c.isVip()) capital.set(capital.get() - Math.round(c.getAmount() * VIP_MISSED));
         }
+        requestNextApplication(true);
     }
 
     // ------------------------------------------------------------------ исход кредитов
@@ -394,40 +495,23 @@ public final class GameEngine {
     private void resolveLoan(Loan l) {
         final int resolvedDay = day.get();
         dbRun("записать исход кредита", () -> applications.setOutcome(l.id(), l.willRepay(), resolvedDay));
-        Map<String, String> v = vars("c", l.clientName(), "a", Fmt.money(l.amount()), "r", l.note());
+        int old = reputation.get();
         if (l.willRepay()) {
             repaid++; tRepaid++;
             changeReputation(l.vip() ? ReputationRules.REPAID_VIP : ReputationRules.REPAID,
                     l.vip() ? "REPAID_VIP" : "REPAID", l.id());
-            if (l.vip()) {
-                long gain = Math.round(l.amount() * VIP_PROFIT);
-                capital.set(capital.get() + gain);
-                v.put("g", Fmt.money(gain));
-                post(Sender.BOSS, script.line(Sender.BOSS, ChatScript.Event.VIP_OK, tier(), v));
-            } else if (rnd.nextDouble() < 0.5) {
-                post(Sender.BOSS, script.line(Sender.BOSS, ChatScript.Event.REPAID, tier(), v));
-            }
-            colleagueReaction(ChatScript.Event.REPAID, v, 0.7);
+            if (l.vip()) capital.set(capital.get() + Math.round(l.amount() * VIP_PROFIT));
         } else {
             defaulted++; tDefaulted++;
             changeReputation(ReputationRules.DEFAULT, "DEFAULT", l.id());
-            if (l.vip()) {
-                long loss = Math.round(l.amount() * VIP_LOSS);
-                capital.set(capital.get() - loss);
-                v.put("g", Fmt.money(loss));
-                post(Sender.BOSS, script.line(Sender.BOSS, ChatScript.Event.VIP_BAD, tier(), v));
-            } else {
-                post(Sender.BOSS, script.line(Sender.BOSS, ChatScript.Event.DEFAULT, tier(), v));
-            }
-            colleagueReaction(ChatScript.Event.DEFAULT, v, 0.85);
+            if (l.vip()) capital.set(capital.get() - Math.round(l.amount() * VIP_LOSS));
         }
+        onOutcome.accept(l.clientName() + (l.willRepay() ? " • возврат" : " • невозврат")
+                + "  " + String.format("%+d", reputation.get() - old));
     }
 
-    private void colleagueReaction(ChatScript.Event event, Map<String, String> v, double chance) {
-        if (rnd.nextDouble() >= chance) return;
-        Sender s = rnd.nextBoolean() ? Sender.DINARA : Sender.VADIM;
-        post(s, script.line(s, event, tier(), v));
-    }
+    private Consumer<String> onOutcome = text -> {};
+    public void setOnOutcome(Consumer<String> callback) { onOutcome = callback; }
 
     /** Меняет репутацию и записывает событие в БД, чтобы каждое изменение можно было объяснить. */
     private void changeReputation(int delta, String reason, long applicationId) {
@@ -438,6 +522,8 @@ public final class GameEngine {
         final int d = day.get();
         final int m = minute.get();
         final int applied = now - old;
+        int level = ChatScript.threshold(old, now);
+        if (level != 0 && reported.add(level)) post(Sender.BOSS, ChatScript.boss(level), applied);
         dbRun("записать изменение репутации", () -> applications.addReputationEvent(d, m, applied, reason, applicationId));
     }
 
@@ -475,6 +561,9 @@ public final class GameEngine {
 
     /** Завершает поток БД после записи всего, что накопилось; вызывать перед закрытием соединения. */
     public void shutdown() {
+        clock.stop();
+        gap.stop();
+        generation++;
         dbExec.shutdown();
         try {
             if (!dbExec.awaitTermination(5, TimeUnit.SECONDS)) System.err.println("Запись в базу не завершилась за 5 секунд");
@@ -485,64 +574,42 @@ public final class GameEngine {
 
     // ------------------------------------------------------------------ сообщения
 
+    private int chatDelay() {
+        return (45 + rnd.nextInt(31)) * 1000 / GameConfig.TICK_MILLIS;
+    }
+
     private void postMorning() {
         int d = day.get();
-        if (d == 1) {
-            for (String s : script.introLines()) post(Sender.BOSS, s);
-            post(Sender.DINARA, script.dinaraIntro());
-            post(Sender.VADIM, script.vadimIntro());
-        } else {
-            post(Sender.BOSS, "День " + d + ". " + morningRemark());
-        }
-        for (Rule r : rules.unlockedOn(d)) {
-            post(Sender.BOSS, "ПРИКАЗ №" + r.id() + ": " + r.description());
-        }
-        for (DocumentKind k : DocumentKind.values()) {
-            if (k.unlockDay() == d && d > 1) {
-                post(Sender.BOSS, "С сегодняшнего дня к заявкам прикладывают новый документ: «" + k.label() + "». Проверяй и его.");
-            }
-        }
-        if (d >= 12) {
-            post(Sender.NEWS, "Стоп-лист на сегодня: " + String.join(", ", stopNames) + ".");
-        }
-    }
-
-    private String morningRemark() {
-        return switch (tier()) {
-            case HIGH -> "Ты у нас на хорошем счету. Не подведи, пока я занят своими делами.";
-            case MID -> "Работаем как обычно. Часть моих дел сегодня опять на тебе.";
-            case LOW -> "Репутация у тебя так себе. Постарайся сегодня никого не подвести.";
+        Rule rule = rules.unlockedOn(d).get(0);
+        String extra = switch (d) {
+            case 2 -> "С этого дня проверяйте выписку до принятия решения. ";
+            case 3 -> "Открыт доступ к реестру. ";
+            case 6 -> "Теперь требуйте справку о доходах. ";
+            case 9 -> "К заявкам прикреплено удостоверение. ";
+            default -> "";
         };
+        post(Sender.NEWS, "Правление • Приказ №" + rule.unlockDay() + "\n" + extra + rule.description()
+                + (d >= 12 ? "\nСтоп-лист на сегодня: " + String.join(", ", stopNames) + "." : ""), 0);
     }
 
-    private void chatter() {
-        ReputationTier t = tier();
-        double r = rnd.nextDouble();
-        Sender s;
-        if (t == ReputationTier.LOW) s = r < 0.25 ? Sender.BOSS : r < 0.55 ? Sender.DINARA : r < 0.85 ? Sender.VADIM : Sender.NEWS;
-        else if (t == ReputationTier.HIGH) s = r < 0.35 ? Sender.BOSS : r < 0.65 ? Sender.DINARA : r < 0.8 ? Sender.VADIM : Sender.NEWS;
-        else s = r < 0.30 ? Sender.BOSS : r < 0.55 ? Sender.DINARA : r < 0.8 ? Sender.VADIM : Sender.NEWS;
-        String text = script.line(s, ChatScript.Event.IDLE, t, new HashMap<>());
-        if (text != null) post(s, text);
-    }
-
-    private void post(Sender sender, String text) {
-        if (text == null) return;
-        messages.add(new ChatMessage(sender, text, Fmt.clock(minute.get()), day.get()));
+    private void post(Sender sender, String text, int delta) {
         unread.get(sender).set(unread.get(sender).get() + 1);
+        messages.add(new ChatMessage(sender, text, Fmt.clock(minute.get()), day.get(), delta));
     }
 
     public void markRead(Sender sender) {
         unread.get(sender).set(0);
     }
 
-    private static Map<String, String> vars(String... kv) {
-        Map<String, String> m = new HashMap<>();
-        for (int i = 0; i + 1 < kv.length; i += 2) m.put(kv[i], kv[i + 1]);
-        return m;
+    public void portfolio(boolean week, Consumer<Portfolio> callback) {
+        int today = day.get();
+        dbRun("статистика", () -> {
+            Portfolio result = Portfolio.read(db, today, week);
+            Platform.runLater(() -> callback.accept(result));
+        });
     }
 
-    // ------------------------------------------------------------------ сводки
+    // Сводки
 
     private DaySummary dayStats() {
         return new DaySummary(day.get(), served, approved, denied, correct, repaid, defaulted, unfinished,
@@ -550,7 +617,7 @@ public final class GameEngine {
     }
 
     private DaySummary totals() {
-        return new DaySummary(TOTAL_DAYS, tServed, tApproved, tDenied, tCorrect, tRepaid, tDefaulted, 0,
+        return new DaySummary(day.get(), tServed, tApproved, tDenied, tCorrect, tRepaid, tDefaulted, 0,
                 reputation.get() - START_REPUTATION, reputation.get(), capital.get(), tDangerApproved, tGoodDenied);
     }
 

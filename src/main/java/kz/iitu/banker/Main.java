@@ -4,7 +4,8 @@ import javafx.application.Application;
 import javafx.application.Platform;
 import javafx.beans.binding.Bindings;
 import javafx.beans.binding.DoubleBinding;
-import javafx.scene.Group;
+import javafx.scene.layout.Pane;
+import kz.iitu.banker.ui.Splash;
 import javafx.scene.Scene;
 import javafx.scene.layout.StackPane;
 import javafx.stage.Stage;
@@ -19,13 +20,22 @@ import kz.iitu.banker.ui.Fonts;
 public class Main extends Application {
     private Database db;
     private GameEngine engine;
+    private DesktopView desktop;
+
+    private String databasePath() throws java.io.IOException {
+        String override = System.getProperty("receipt.db", System.getenv("RECEIPT_DB"));
+        if (override != null && !override.isBlank()) return override;
+        var folder = java.nio.file.Path.of(System.getProperty("user.home"), ".a-receipt-please");
+        java.nio.file.Files.createDirectories(folder);
+        return folder.resolve("banker.db").toString();
+    }
 
     @Override
     public void start(Stage stage) {
         Fonts.load();
         try {
-            db = new Database("banker.db");
-        } catch (RuntimeException e) {
+            db = new Database(databasePath());
+        } catch (RuntimeException | java.io.IOException e) {
             // понятное сообщение вместо падения: например, база создана более новой версией игры
             javafx.scene.control.Alert alert = new javafx.scene.control.Alert(javafx.scene.control.Alert.AlertType.ERROR,
                     e.getMessage(), javafx.scene.control.ButtonType.CLOSE);
@@ -38,19 +48,27 @@ public class Main extends Application {
         SettingsDao settings = new SettingsDao(db);
         KeyBindings keys = new KeyBindings(settings);
         engine = new GameEngine(db);
-        DesktopView desktop = new DesktopView(engine, settings, keys);
+        desktop = new DesktopView(engine, settings, keys);
 
-        StackPane root = new StackPane(new Group(desktop));
+        StackPane monitor = new StackPane(desktop);
+        monitor.setManaged(false);
+        monitor.resize(DesktopView.W, DesktopView.H);
+        Pane root = new Pane(monitor);
+        monitor.layoutXProperty().bind(root.widthProperty().subtract(DesktopView.W).divide(2));
+        monitor.layoutYProperty().bind(root.heightProperty().subtract(DesktopView.H).divide(2));
         root.setStyle("-fx-background-color: #05050e;");
         DoubleBinding scale = Bindings.createDoubleBinding(
                 () -> Math.min(root.getWidth() / DesktopView.W, root.getHeight() / DesktopView.H),
                 root.widthProperty(), root.heightProperty());
-        desktop.scaleXProperty().bind(scale);
-        desktop.scaleYProperty().bind(scale);
+        monitor.scaleXProperty().bind(scale);
+        monitor.scaleYProperty().bind(scale);
 
         Scene scene = new Scene(root, DesktopView.W, DesktopView.H);
         scene.getStylesheets().add(getClass().getResource("/css/style.css").toExternalForm());
-        desktop.attach(scene);
+        new Splash().play(monitor, scene, () -> {
+            desktop.attach(scene);
+            desktop.showIntro();
+        });
 
         stage.setTitle("A receipt, please");
         javafx.scene.image.Image appIcon = kz.iitu.banker.ui.Assets.image("app_icon");
@@ -59,11 +77,11 @@ public class Main extends Application {
         stage.setMinHeight(540);
         stage.setScene(scene);
         stage.show();
-        desktop.showIntro();
     }
 
     @Override
     public void stop() {
+        if (desktop != null) desktop.dispose();
         if (engine != null) engine.shutdown(); // дождаться записи архива заявок
         if (db != null) db.close();
     }

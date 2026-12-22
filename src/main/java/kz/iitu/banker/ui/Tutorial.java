@@ -25,6 +25,7 @@ import javafx.util.Duration;
 import kz.iitu.banker.db.SettingsDao;
 import kz.iitu.banker.logic.DecisionEvent;
 import kz.iitu.banker.logic.GameEngine;
+import kz.iitu.banker.logic.GameState.TutorialProgress;
 import kz.iitu.banker.logic.RuleBook;
 import kz.iitu.banker.model.Client;
 
@@ -102,8 +103,8 @@ public final class Tutorial {
         frame.setFill(javafx.scene.paint.Color.TRANSPARENT);
         frame.setStroke(javafx.scene.paint.Color.web("#ffd24a"));
         frame.setStrokeWidth(3);
-        frame.setArcWidth(16);
-        frame.setArcHeight(16);
+        frame.setArcWidth(0);
+        frame.setArcHeight(0);
         frame.setMouseTransparent(true);
         link.setStroke(javafx.scene.paint.Color.web("#ffd24a"));
         link.setStrokeWidth(3);
@@ -175,6 +176,19 @@ public final class Tutorial {
     }
 
     public boolean isActive() { return active; }
+
+    public TutorialProgress progress() {
+        return active ? new TutorialProgress(Math.max(0, index), decisions, feedback1, feedback2) : null;
+    }
+
+    public void resume(TutorialProgress saved) {
+        if (saved == null || saved.step() < 0 || saved.step() >= steps.size()) return;
+        begin();
+        decisions = saved.decisions();
+        feedback1 = saved.first();
+        feedback2 = saved.second();
+        show(saved.step());
+    }
     public int stepCount() { return steps.size(); }
     public int stepIndex() { return index; }
     public Kind currentKind() { return index >= 0 && index < steps.size() ? steps.get(index).kind() : null; }
@@ -358,8 +372,8 @@ public final class Tutorial {
         frame.setHeight(fh);
 
         Rectangle hole = new Rectangle(fx, fy, fw, fh);
-        hole.setArcWidth(16);
-        hole.setArcHeight(16);
+        hole.setArcWidth(0);
+        hole.setArcHeight(0);
         Shape cut = Shape.subtract(new Rectangle(0, 0, DesktopView.W, DesktopView.H), hole);
         dim.getElements().setAll(((Path) cut).getElements());
 

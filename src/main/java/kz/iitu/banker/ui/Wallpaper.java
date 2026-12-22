@@ -5,20 +5,68 @@ import javafx.scene.canvas.GraphicsContext;
 import javafx.scene.paint.Color;
 
 import java.util.Random;
+import java.util.LinkedHashMap;
+import javafx.scene.image.*;
+import java.nio.file.Path;
+import javafx.geometry.Rectangle2D;
 
 /** Пиксельные обои: город днём или ночью (зависит от темы). */
 public final class Wallpaper extends Canvas {
     private static final int PX = 8;
 
+    final LinkedHashMap<String, Image> gallery = new LinkedHashMap<>();
+    private String selected;
+
     public Wallpaper(double w, double h) {
         super(w, h);
+        for (Path p : Assets.files("wallpaper", "jpg|png|jpeg|webp")) {
+            try {
+                Image i = read(p);
+                if (i != null && !i.isError()) gallery.put(p.getFileName().toString(), i);
+            } catch (Exception e) {
+                System.err.println("Обои " + p + ": " + e.getMessage());
+            }
+        }
         draw(false);
+    }
+
+    private static Image read(Path p) throws java.io.IOException {
+        if (!p.toString().toLowerCase().endsWith(".webp"))
+            return new Image(p.toUri().toString(), 1920, 1920, true, false);
+        var data = javax.imageio.ImageIO.read(p.toFile());
+        if (data == null) return null;
+        int w = data.getWidth(), h = data.getHeight();
+        var image = new WritableImage(w, h);
+        image.getPixelWriter().setPixels(0, 0, w, h, PixelFormat.getIntArgbInstance(),
+                data.getRGB(0, 0, w, h, null, 0, w), 0, w);
+        return image;
+    }
+
+    static Rectangle2D crop(Image i) {
+        double w = i.getWidth(), h = i.getHeight();
+        double ratio = DesktopView.W / (DesktopView.H - DesktopView.TASK_H);
+        double cw = Math.min(w, h * ratio), ch = Math.min(h, w / ratio);
+        return new Rectangle2D((w-cw)/2, (h-ch)/2, cw, ch);
+    }
+
+    void choose(String name, boolean dark) {
+        selected = name;
+        draw(dark);
     }
 
     public void draw(boolean dark) {
         GraphicsContext gc = getGraphicsContext2D();
         double w = getWidth();
         double h = getHeight();
+
+        Image image = gallery.get(selected);
+        if (image != null) {
+            var r = crop(image);
+            gc.setImageSmoothing(false);
+            gc.drawImage(image, r.getMinX(), r.getMinY(), r.getWidth(), r.getHeight(),
+                    0, 0, w, h - DesktopView.TASK_H);
+            return;
+        }
 
         Color top = dark ? Color.web("#0a0e2a") : Color.web("#5fa8e0");
         Color bottom = dark ? Color.web("#2c2f6b") : Color.web("#d8f0fa");

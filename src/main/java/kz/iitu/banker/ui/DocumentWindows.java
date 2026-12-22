@@ -20,9 +20,9 @@ import kz.iitu.banker.model.TxKind;
 public final class DocumentWindows {
     private DocumentWindows() {}
 
-    public static PixelWindow create(DocumentKind kind, Client c, int day) {
+    public static PixelWindow create(DocumentKind kind, Client c, int day, Runnable analyze, Runnable inspect) {
         return switch (kind) {
-            case STATEMENT -> statement(c, day);
+            case STATEMENT -> statement(c, day, analyze, inspect);
             case CERTIFICATE -> certificate(c);
             case ID_CARD -> idCard(c);
         };
@@ -37,17 +37,17 @@ public final class DocumentWindows {
 
     // ------------------------------------------------------------------ выписка
 
-    private static PixelWindow statement(Client c, int day) {
-        PixelWindow w = new PixelWindow("Выписка по счёту", 508, 360);
+    private static PixelWindow statement(Client c, int day, Runnable analyze, Runnable inspect) {
+        PixelWindow w = new PixelWindow("Выписка по счёту", 516, 508);
         VBox paper = new VBox(6);
         paper.getStyleClass().add("paper");
 
         HBox head = new HBox(label("АЛТЫН БАНК  |  ВЫПИСКА", "tiny"));
         head.getStyleClass().add("paper-head");
-        long acc = Math.abs(c.getAvatarSeed() * 7919L + c.getId() * 31L);
-        paper.getChildren().addAll(head,
-                label("Владелец: " + c.getFullName(), "tiny"),
-                label("Счёт: KZ" + String.format("%016d", acc % 10_000_000_000_000_000L) + "   Период: 06-11.2026", "tiny", "muted"));
+        var fields = new kz.iitu.banker.logic.StatementFields(c, day);
+        paper.getChildren().add(head);
+        for (var field : kz.iitu.banker.model.Inspection.Field.values())
+            paper.getChildren().add(label(field.label + "   " + fields.printed(field), "tiny"));
 
         HBox cols = row("Дата", "Операция", "Сумма", "Остаток", "tiny", "muted");
         paper.getChildren().add(cols);
@@ -55,7 +55,7 @@ public final class DocumentWindows {
         VBox rows = new VBox(0);
         int i = 0;
         for (Transaction t : c.getStatement()) {
-            HBox r = row(t.date(), Fmt.shorten(t.description(), 24), (t.amount() > 0 ? "+" : "") + Fmt.group(t.amount()),
+            HBox r = row(t.date(), Fmt.shorten(t.description(), 21), (t.amount() > 0 ? "+" : "") + Fmt.group(t.amount()),
                     Fmt.group(t.balanceAfter()), "tiny", colorOf(t.kind()));
             if (i++ % 2 == 1) r.getStyleClass().add("row-odd");
             rows.getChildren().add(r);
@@ -70,6 +70,13 @@ public final class DocumentWindows {
             paper.getChildren().add(label("Средний приход: " + Fmt.money(c.avgMonthlyIncome()) + " в мес.   Штрафов: "
                     + c.penaltyCount(), "tiny", "accent-text"));
         }
+        if (day == 2) paper.getChildren().add(label("Сравните старый и новый платежи с доходом. Проверьте штрафы.", "tiny"));
+        var analysis = new javafx.scene.control.Button("Анализ выписки");
+        analysis.getStyleClass().add("pixel-button");
+        analysis.setOnAction(e -> analyze.run());
+        HBox tools = new HBox(10, analysis);
+        if (day >= 3) tools.getChildren().add(StatementTools.lensButton(inspect));
+        paper.getChildren().add(tools);
         w.setCenter(paper);
         return w;
     }
@@ -87,9 +94,9 @@ public final class DocumentWindows {
         HBox r = new HBox(6);
         r.setPadding(new Insets(2, 2, 2, 2));
         Label a = fixed(date, 44, size, color);
-        Label b = fixed(desc, 190, size, color);
-        Label c = fixed(amount, 90, size, color);
-        Label d = fixed(balance, 90, size, color);
+        Label b = fixed(desc, 172, size, color);
+        Label c = fixed(amount, 99, size, color);
+        Label d = fixed(balance, 99, size, color);
         c.setAlignment(Pos.CENTER_RIGHT);
         d.setAlignment(Pos.CENTER_RIGHT);
         r.getChildren().addAll(a, b, c, d);
@@ -108,7 +115,7 @@ public final class DocumentWindows {
     // ------------------------------------------------------------------ справка о доходе
 
     private static PixelWindow certificate(Client c) {
-        PixelWindow w = new PixelWindow("Справка о доходе", 250, 290);
+        PixelWindow w = new PixelWindow("Справка о доходе", 270, 315);
         VBox paper = new VBox(7);
         paper.getStyleClass().add("paper");
         HBox head = new HBox(label("СПРАВКА О ДОХОДАХ", "tiny"));

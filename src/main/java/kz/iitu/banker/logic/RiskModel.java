@@ -31,12 +31,14 @@ public final class RiskModel {
         List<Integer> ids = new ArrayList<>();
         List<String> reasons = new ArrayList<>();
         for (Violation v : violations) {
-            rules += RULE_WEIGHT.getOrDefault(v.ruleId(), 15);
+            rules += v.ruleId() == 10 ? 40 : RULE_WEIGHT.getOrDefault(v.ruleId(), 15);
             ids.add(v.ruleId());
             reasons.add(v.reason());
         }
         double pRules = Math.min(rules, RULES_CAP);
-        int score = (int) Math.round(Math.min(100, pBurden + pOverdue + pCasino + pRules));
+        StatementReport report = StatementReport.of(c);
+        int cashRisk = (report.regular() ? 0 : 10) + (report.free() < 0 ? 10 : 0);
+        int score = (int) Math.round(Math.min(100, pBurden + pOverdue + pCasino + pRules + cashRisk));
         boolean shouldApprove = violations.isEmpty();
         return new ClientTruth(ids, reasons, shouldApprove, score, RiskCategory.of(score), repayProbability(shouldApprove, score));
     }

@@ -1,101 +1,100 @@
 package kz.iitu.banker.ui;
 
 import javafx.scene.canvas.Canvas;
-import javafx.scene.canvas.GraphicsContext;
 import javafx.scene.paint.Color;
-
+import kz.iitu.banker.model.Sender;
 import java.util.Random;
 
-/** 8-битный человечек 16x16. Внешность определяется seed, поэтому у каждого клиента своя. */
-public class PixelAvatar extends Canvas {
-    private static final Color[] SKIN = {Color.web("#f1c27d"), Color.web("#e0ac69"), Color.web("#c68642"),
-            Color.web("#8d5524"), Color.web("#ffdbac")};
-    private static final Color[] HAIR = {Color.web("#2b1b0e"), Color.web("#5a3825"), Color.web("#a0522d"),
-            Color.web("#e0b84c"), Color.web("#1a1a1a"), Color.web("#8a8a8a")};
-    private static final Color[] SHIRT = {Color.web("#3b6fd6"), Color.web("#2f9e44"), Color.web("#d6453d"),
-            Color.web("#8e44ad"), Color.web("#e08e0b"), Color.web("#16a085"), Color.web("#34495e")};
-    private static final Color[] TIE = {Color.web("#d6453d"), Color.web("#f0c419"), Color.web("#2c3e50"), Color.WHITE};
-    private static final Color OUTLINE = Color.web("#141428");
+/** Портрет 24 × 24. Одна и та же внешность в анкете и удостоверении. */
+public final class PixelAvatar extends Canvas {
+    private static final Color INK = Color.web("#18203d");
+    private static final Color GOLD = Color.web("#ffcf39");
 
-    private final int s;
+    public PixelAvatar(Sender sender) {
+        this(sender.avatarSeed(), sender.female(), false, 48, sender);
+    }
 
     public PixelAvatar(long seed, boolean female, boolean vip, int scale) {
-        super(16 * scale, 16 * scale);
-        this.s = scale;
-        draw(new Random(seed), female, vip);
+        this(seed, female, vip, 16 * scale, null);
     }
 
-    private void rect(GraphicsContext gc, int x, int y, int w, int h, Color c) {
-        gc.setFill(c);
-        gc.fillRect(x * s, y * s, w * s, h * s);
-    }
-
-    private void draw(Random r, boolean female, boolean vip) {
-        GraphicsContext gc = getGraphicsContext2D();
-        Color skin = SKIN[r.nextInt(SKIN.length)];
-        Color hair = HAIR[r.nextInt(HAIR.length)];
-        Color shirt = SHIRT[r.nextInt(SHIRT.length)];
-        Color tie = TIE[r.nextInt(TIE.length)];
-        int style = female ? (r.nextInt(5) < 4 ? 2 : 1) : new int[]{0, 0, 1, 3, 4}[r.nextInt(5)];
-        boolean glasses = r.nextInt(4) == 0;
-
-        // длинные волосы позади головы
-        if (style == 2) rect(gc, 4, 2, 8, 8, hair);
-
-        // контуры
-        rect(gc, 4, 1, 8, 8, OUTLINE);
-        rect(gc, 2, 8, 12, 6, OUTLINE);
-        rect(gc, 4, 14, 3, 2, OUTLINE);
-        rect(gc, 9, 14, 3, 2, OUTLINE);
-        if (style == 2) rect(gc, 4, 2, 8, 8, OUTLINE);
-
-        // ноги и ботинки
-        rect(gc, 5, 14, 2, 1, Color.web("#2b2b45"));
-        rect(gc, 9, 14, 2, 1, Color.web("#2b2b45"));
-        rect(gc, 5, 15, 2, 1, Color.BLACK);
-        rect(gc, 9, 15, 2, 1, Color.BLACK);
-
-        // торс и руки
-        rect(gc, 4, 9, 8, 5, shirt);
-        rect(gc, 3, 9, 1, 4, shirt.darker());
-        rect(gc, 12, 9, 1, 4, shirt.darker());
-        rect(gc, 3, 13, 1, 1, skin);
-        rect(gc, 12, 13, 1, 1, skin);
-        rect(gc, 7, 9, 2, 5, tie);
-        rect(gc, 6, 9, 1, 1, Color.WHITE);
-        rect(gc, 9, 9, 1, 1, Color.WHITE);
-
-        // голова
-        if (style == 2) rect(gc, 4, 2, 8, 7, hair);
-        rect(gc, 5, 2, 6, 6, skin);
-        rect(gc, 7, 8, 2, 1, skin);
-
-        // волосы
-        switch (style) {
-            case 0 -> { rect(gc, 5, 1, 6, 2, hair); rect(gc, 5, 3, 1, 1, hair); rect(gc, 10, 3, 1, 1, hair); }
-            case 1 -> { rect(gc, 4, 1, 8, 2, hair); rect(gc, 4, 3, 8, 1, hair.darker()); }
-            case 2 -> { rect(gc, 5, 1, 6, 2, hair); rect(gc, 5, 3, 2, 1, hair); }
-            case 4 -> { rect(gc, 5, 1, 6, 1, hair); rect(gc, 5, 2, 6, 1, hair); rect(gc, 6, 0, 1, 1, hair);
-                rect(gc, 8, 0, 1, 1, hair); rect(gc, 10, 0, 1, 1, hair); }
-            default -> rect(gc, 6, 2, 3, 1, skin.brighter());
+    private PixelAvatar(long seed, boolean female, boolean vip, int size, Sender person) {
+        super(size, size);
+        var r = new Random(seed);
+        boolean boss = person == Sender.BOSS, joker = person == Sender.VADIM;
+        Color face = pick(r, "#efac78", "#ffce9f", "#c78156", "#f8bd85", "#a36147");
+        Color shadow = face.deriveColor(350, 1.2, .78, 1);
+        Color hair = boss ? INK : joker ? Color.web("#a55128") : pick(r, "#562d3b","#d88842","#372537","#633c2f","#536181","#242038");
+        Color shirt = vip || boss ? INK : pick(r, "#3052aa","#228e85","#d24b56","#9254ba","#327fc2");
+        Color sky = pick(r, "#80dfd4","#9acaee","#ffbb89","#c3b1fa","#f8da79");
+        boolean glasses = boss || (person == null && r.nextInt(4) == 0);
+        int style = r.nextInt(4);
+        rect(0,0,24,24,INK);
+        rect(1,1,22,22,sky);
+        for (int y = 3; y < 23; y += 4) rect(1,y,22,1,sky.brighter());
+        if (female) {
+            rect(3,7,18,14,INK);
+            rect(4,8,16,12,hair);
+            if (style == 1) rect(16,2,5,5,hair);
         }
-
-        // лицо
-        rect(gc, 6, 4, 1, 1, Color.BLACK);
-        rect(gc, 9, 4, 1, 1, Color.BLACK);
-        rect(gc, 7, 6, 2, 1, Color.web(female ? "#c0392b" : "#9b3b3b"));
-        if (glasses) {
-            rect(gc, 5, 4, 6, 1, Color.web("#222222"));
-            rect(gc, 6, 4, 1, 1, Color.WHITE);
-            rect(gc, 9, 4, 1, 1, Color.WHITE);
+        rect(5,5,14,11,INK);
+        rect(7,15,10,3,INK);
+        rect(4,11,16,3,shadow);
+        rect(6,7,12,8,shadow);
+        rect(8,14,8,3,shadow);
+        rect(7,7,10,8,face);
+        rect(8,14,7,2,face);
+        rect(5,5,14,3,hair);
+        rect(6,4,12,2,INK);
+        rect(8,3,8,1,INK);
+        rect(7,5,10,3,hair);
+        rect(8,4,8,1,hair);
+        rect(5,7,2,4,hair);
+        rect(17,7,2,4,hair);
+        if (!boss) {
+            rect(6,7,style+3,2,hair);
+            rect(7,5,5,1,hair.brighter());
+            if (style == 2 || joker) rect(12,2,3,3,hair);
+            if (style == 3) rect(13,7,5,2,hair);
         }
-
+        for (int x : new int[]{8,14}) {
+            rect(x,9,3,1,hair);
+            rect(x+1,11,1,2,INK);
+            if (glasses) {
+                rect(x-1,10,5,3,INK);
+                rect(x,11,1,1,Color.LIGHTBLUE);
+            } else rect(x,13,2,1,shadow);
+        }
+        if (glasses) rect(11,11,3,1,INK);
+        if (boss) rect(9,14,6,1,hair);
+        else if (joker || r.nextBoolean()) {
+            rect(10,15,4,1,INK);
+            rect(10,14,4,1,Color.WHITE);
+        } else rect(11,14,3,1,INK);
+        if (female) {
+            rect(5,14,1,2,GOLD);
+            rect(18,14,1,2,GOLD);
+        }
+        rect(9,17,6,3,shadow);
+        rect(6,18,12,5,INK);
+        rect(3,20,18,3,INK);
+        rect(4,21,16,2,shirt);
+        rect(7,19,10,4,shirt);
+        rect(9,19,6,2,Color.WHITE);
+        rect(10,21,4,1,Color.WHITE);
+        rect(11,20,2,3,vip ? GOLD : Color.web("#ec4650"));
         if (vip) {
-            Color gold = Color.web("#f5c518");
-            rect(gc, 5, 1, 6, 1, gold);
-            rect(gc, 5, 0, 1, 1, gold);
-            rect(gc, 7, 0, 2, 1, gold);
-            rect(gc, 10, 0, 1, 1, gold);
+            rect(7,4,10,2,GOLD);
+            for (int x : new int[]{7,11,15}) rect(x,2,2,3,GOLD);
         }
+    }
+
+    private Color pick(Random r, String... colors) { return Color.web(colors[r.nextInt(colors.length)]); }
+    private void rect(int x, int y, int w, int h, Color color) {
+        double s = getWidth()/24;
+        var g = getGraphicsContext2D();
+        g.setFill(color);
+        g.fillRect(Math.round(x*s), Math.round(y*s), Math.round((x+w)*s)-Math.round(x*s),
+                Math.round((y+h)*s)-Math.round(y*s));
     }
 }

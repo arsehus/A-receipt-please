@@ -108,7 +108,7 @@ public class Stage4Checks extends Application {
 
     /** «Закрыть игру»: дождаться записи и закрыть базу, как это делает Main.stop(). */
     private void close() {
-        fx(() -> { s.engine().shutdown(); s.db().close(); return null; });
+        fx(() -> { s.desktop().dispose(); s.engine().shutdown(); s.db().close(); return null; });
     }
 
     // ------------------------------------------------------------------ сценарии
@@ -168,8 +168,15 @@ public class Stage4Checks extends Application {
 
     // ---- B. первый запуск и весь день 1 с обучением ----
 
+    private void chooseNewGame() {
+        sleep(700);
+        check("Меню запуска до начала смены", !fx(() -> s.engine().isRunning()) && fx(() -> button("НОВАЯ ИГРА") != null));
+        click(fx(() -> button("НОВАЯ ИГРА")));
+    }
+
     private void firstLaunchAndDayOne(Path dbFile) throws Exception {
         s = open(dbFile);
+        chooseNewGame();
         sleep(1300);
         List<String> t = fx(this::allTexts);
         check("B1. Первый запуск: показано окно «ДОБРО ПОЖАЛОВАТЬ»", t.contains("ДОБРО ПОЖАЛОВАТЬ"));
@@ -312,11 +319,12 @@ public class Stage4Checks extends Application {
 
     private void relaunchAfterTutorial(Path dbFile) throws Exception {
         s = open(dbFile);
+        chooseNewGame();
         sleep(1300);
         List<String> t = fx(this::allTexts);
-        check("C1. Повторный запуск: длинного приветствия нет, показана короткая заставка «НАЧАТЬ СМЕНУ»", !t.contains("ДОБРО ПОЖАЛОВАТЬ") && t.contains("НАЧАТЬ СМЕНУ"));
+        check("C1. Повторный запуск: длинного приветствия нет, смена началась", !t.contains("ДОБРО ПОЖАЛОВАТЬ") && fx(() -> s.engine().isRunning()));
         shot("12_relaunch_start");
-        click(fx(() -> button("НАЧАТЬ СМЕНУ")));
+
         sleep(1500);
         check("C2. Новая партия, день 1: обучение не запускается", fx(() -> s.engine().dayProperty().get()) == 1 && !fx(() -> s.desktop().tutorial().isActive()));
         check("C3. Часы идут сразу, решения доступны", fx(() -> s.engine().isClockRunning() && !s.engine().isClockHeld() && !decisionButtonsDisabled()));
@@ -350,6 +358,7 @@ public class Stage4Checks extends Application {
 
     private void skipTutorialScenario(Path dbFile) throws Exception {
         s = open(dbFile);
+        chooseNewGame();
         sleep(1300);
         click(fx(() -> button("К ОБУЧЕНИЮ")));
         sleep(1800);
@@ -370,10 +379,11 @@ public class Stage4Checks extends Application {
 
         // повторный запуск после пропуска
         s = open(dbFile);
+        chooseNewGame();
         sleep(1300);
         List<String> t = fx(this::allTexts);
-        check("D6. Повторный запуск после пропуска: заставка «НАЧАТЬ СМЕНУ», приветствия нет", t.contains("НАЧАТЬ СМЕНУ") && !t.contains("ДОБРО ПОЖАЛОВАТЬ"));
-        click(fx(() -> button("НАЧАТЬ СМЕНУ")));
+        check("D6. Повторный запуск после пропуска: смена началась, приветствия нет", fx(() -> s.engine().isRunning()) && !t.contains("ДОБРО ПОЖАЛОВАТЬ"));
+
         sleep(1500);
         check("D7. Обучение после пропуска не повторяется", !fx(() -> s.desktop().tutorial().isActive()) && fx(() -> s.engine().isClockRunning()));
         close();

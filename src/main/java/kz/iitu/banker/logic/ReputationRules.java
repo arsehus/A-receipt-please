@@ -10,5 +10,6 @@ public final class ReputationRules {
     public static final int REPAID = 2;
     public static final int REPAID_VIP = 5;
     public static final int DEFAULT = -6;
+    public static final int BAD_APPROVAL = -2;
     public static final int COMPLAINT = -2;
 }

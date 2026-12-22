@@ -33,6 +33,9 @@ public class Client {
     private long existingDebtPayment;
     /** Скрытая правда о клиенте: игроку не показывается, заполняется генератором. */
     private ClientTruth truth;
+    private Inspection inspection = new Inspection();
+
+    public Inspection inspection() { return inspection; }
 
     // документы
     private long certIncome;
@@ -41,7 +44,7 @@ public class Client {
     private String idBirthDate;
     private String idNumber;
     private LocalDate idExpiry;
-    private final List<Transaction> statement = new ArrayList<>();
+    private List<Transaction> statement = new ArrayList<>();
 
     // ---- вычисляемые значения ----
 
