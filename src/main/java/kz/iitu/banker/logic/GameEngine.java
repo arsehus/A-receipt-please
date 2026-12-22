@@ -22,6 +22,7 @@ import kz.iitu.banker.db.Database;
 import kz.iitu.banker.db.Loan;
 import kz.iitu.banker.db.ParamDao;
 import kz.iitu.banker.db.Portfolio;
+import kz.iitu.banker.db.SaveDao;
 import kz.iitu.banker.model.ChatMessage;
 import kz.iitu.banker.model.Client;
 import kz.iitu.banker.model.ClientTruth;
@@ -37,6 +38,7 @@ import java.util.EnumMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Random;
+import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.TimeUnit;
@@ -65,10 +67,11 @@ public final class GameEngine {
     private final Database db;
     private final ClientDao clients;
     private final ApplicationDao applications;
+    private final SaveDao saves;
     private final RuleBook rules = new RuleBook();
     private final Random rnd = new Random();
     private final ClientGenerator generator;
-    private final ChatScript script = new ChatScript(rnd);
+    private ChatScript script = new ChatScript(rnd);
     private final Timeline clock;
     /** Короткая пауза между решением и следующей заявкой (анимация штампа); замирает вместе с игрой. */
     private final PauseTransition gap = new PauseTransition(Duration.millis(GameConfig.DECISION_PAUSE_MS));
@@ -110,6 +113,7 @@ public final class GameEngine {
     // подготовка следующей заявки (только FX-поток)
     private long generation;
     private Client readyClient;
+    private CompletableFuture<Client> generated;
     private boolean gapDone = true;
 
     // счётчики текущего дня и всей игры
@@ -130,6 +134,7 @@ public final class GameEngine {
         this.db = db;
         this.clients = new ClientDao(db);
         this.applications = new ApplicationDao(db);
+        this.saves = new SaveDao(db);
         this.generator = new ClientGenerator(new ParamDao(db), rules, rnd);
         for (Sender s : Sender.values()) unread.put(s, new SimpleIntegerProperty(0));
         clock = new Timeline(new KeyFrame(Duration.millis(GameConfig.TICK_MILLIS), e -> tick()));
@@ -145,6 +150,8 @@ public final class GameEngine {
         readyClient = null;
         dbRun("сброс партии", db::resetGame); // выполнится раньше генерации первого клиента (общая очередь потока БД)
         active.set(null);
+        lastDecision.set(null);
+        script = new ChatScript(rnd);
         pendingLoans.clear();
         messages.clear();
         for (IntegerProperty p : unread.values()) p.set(0);
@@ -161,6 +168,91 @@ public final class GameEngine {
         tServed = tApproved = tDenied = tCorrect = tRepaid = tDefaulted = tDangerApproved = tGoodDenied = 0;
         clockHeld = false;
         startDay();
+    }
+
+    // Снимок делаем на паузе. Все операции с архивом проходят через ту же очередь, что и решения.
+    public List<SaveDao.Entry> saves() { return saves.list(); }
+
+    public CompletableFuture<Void> deleteSave(long id) {
+        return CompletableFuture.runAsync(() -> saves.delete(id), dbExec);
+    }
+
+    public CompletableFuture<Long> saveGame(String name, GameState.TutorialProgress tutorial) {
+        if (!isRunning() || !isPaused()) throw new IllegalStateException("Для сохранения остановите смену");
+        // Между штампом и показом следующей анкеты её генерация ещё может быть в очереди.
+        return generated.thenApply(client -> {
+            Map<Sender, Integer> counts = new EnumMap<>(Sender.class);
+            unread.forEach((sender, count) -> counts.put(sender, count.get()));
+            return new GameState(1, dayStats(), totals(), minute.get(), totalTick, seq, shownMinute,
+                    client, active.get() == null, pendingLoans, stopPersons, messages, counts,
+                    chatIn, nextSpeaker, reported, tutorial);
+        }).thenApplyAsync(state -> saves.create(name, state), dbExec);
+    }
+
+    public CompletableFuture<GameState.TutorialProgress> loadGame(long id) {
+        if (isRunning() && !isPaused()) throw new IllegalStateException("Для загрузки остановите смену");
+        return CompletableFuture.supplyAsync(() -> saves.restore(id), dbExec)
+                .thenApplyAsync(state -> {
+                    restore(state);
+                    return state.tutorial();
+                }, Platform::runLater);
+    }
+
+    /** После загрузки остаёмся на паузе до обновления окон и подсказок обучения. */
+    private void restore(GameState state) {
+        clock.stop();
+        gap.stop();
+        generation++;
+        running.set(false);
+        paused.set(true);
+        clockHeld = fired = errorShown = false;
+        active.set(null);
+        lastDecision.set(null);
+        DaySummary d = state.today();
+        day.set(d.day());
+        completedDays.set(d.day() - 1);
+        minute.set(state.minute());
+        totalTick = state.totalTick();
+        reputation.set(d.reputation());
+        capital.set(d.capital());
+        served = d.served();
+        approved = d.approved();
+        denied = d.denied();
+        correct = d.correct();
+        repaid = d.repaid();
+        defaulted = d.defaulted();
+        repChange = d.repChange();
+        unfinished = d.unfinished();
+        dangerApproved = d.dangerApproved();
+        goodDenied = d.goodDenied();
+        DaySummary t = state.totals();
+        tServed = t.served();
+        tApproved = t.approved();
+        tDenied = t.denied();
+        tCorrect = t.correct();
+        tRepaid = t.repaid();
+        tDefaulted = t.defaulted();
+        tDangerApproved = t.dangerApproved();
+        tGoodDenied = t.goodDenied();
+        pendingLoans.clear();
+        pendingLoans.addAll(state.pendingLoans());
+        stopPersons = state.stopPersons();
+        stopNames.setAll(stopPersons.stream().map(PersonName::full).toList());
+        script = new ChatScript(rnd);
+        chatIn = state.chatIn();
+        nextSpeaker = state.nextSpeaker();
+        reported.clear();
+        reported.addAll(state.reported());
+        messages.setAll(state.messages());
+        unread.forEach((sender, count) -> count.set(state.unread().getOrDefault(sender, 0)));
+        applicationNumber.set(seq = state.seq());
+        shownMinute = state.shownMinute();
+        generatedToday = served + 1;
+        gapDone = true;
+        generated = CompletableFuture.completedFuture(state.client());
+        readyClient = state.waiting() ? state.client() : null;
+        if (!state.waiting()) active.set(state.client());
+        running.set(true);
     }
 
     public void beginNextDay() {
@@ -289,6 +381,7 @@ public final class GameEngine {
             gap.playFromStart();
         }
         indexOfGeneration = generatedToday++;
+        generated = new CompletableFuture<>();
         startGeneration(gen, 0);
     }
 
@@ -315,18 +408,20 @@ public final class GameEngine {
     }
 
     private void onGenerated(long gen, Client c) {
-        if (gen != generation || !running.get()) {
-            if (!dbExec.isShutdown()) dbRun("удаление неиспользованного клиента", () -> clients.delete(c.getId()));
-            return;
-        }
+        // Сброс, конец дня и загрузка уже очищают старую заявку в очереди БД.
+        if (gen != generation || !running.get()) return;
         readyClient = c;
+        generated.complete(c);
         tryShow(gen);
     }
 
     private void onGenerationFailed(long gen, int attempt, Throwable t) {
         if (gen != generation) return;
         if (attempt < GameConfig.GENERATION_RETRIES) startGeneration(gen, attempt + 1);
-        else reportError("Не удалось подготовить заявку", t);
+        else {
+            generated.completeExceptionally(t);
+            reportError("Не удалось подготовить заявку", t);
+        }
     }
 
     /** Показывает готового клиента, когда анимация закончилась, игра не на паузе и смена идёт. */

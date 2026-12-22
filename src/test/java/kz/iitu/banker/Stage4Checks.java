@@ -168,8 +168,15 @@ public class Stage4Checks extends Application {
 
     // ---- B. первый запуск и весь день 1 с обучением ----
 
+    private void chooseNewGame() {
+        sleep(700);
+        check("Меню запуска до начала смены", !fx(() -> s.engine().isRunning()) && fx(() -> button("НОВАЯ ИГРА") != null));
+        click(fx(() -> button("НОВАЯ ИГРА")));
+    }
+
     private void firstLaunchAndDayOne(Path dbFile) throws Exception {
         s = open(dbFile);
+        chooseNewGame();
         sleep(1300);
         List<String> t = fx(this::allTexts);
         check("B1. Первый запуск: показано окно «ДОБРО ПОЖАЛОВАТЬ»", t.contains("ДОБРО ПОЖАЛОВАТЬ"));
@@ -312,6 +319,7 @@ public class Stage4Checks extends Application {
 
     private void relaunchAfterTutorial(Path dbFile) throws Exception {
         s = open(dbFile);
+        chooseNewGame();
         sleep(1300);
         List<String> t = fx(this::allTexts);
         check("C1. Повторный запуск: длинного приветствия нет, смена началась", !t.contains("ДОБРО ПОЖАЛОВАТЬ") && fx(() -> s.engine().isRunning()));
@@ -350,6 +358,7 @@ public class Stage4Checks extends Application {
 
     private void skipTutorialScenario(Path dbFile) throws Exception {
         s = open(dbFile);
+        chooseNewGame();
         sleep(1300);
         click(fx(() -> button("К ОБУЧЕНИЮ")));
         sleep(1800);
@@ -370,6 +379,7 @@ public class Stage4Checks extends Application {
 
         // повторный запуск после пропуска
         s = open(dbFile);
+        chooseNewGame();
         sleep(1300);
         List<String> t = fx(this::allTexts);
         check("D6. Повторный запуск после пропуска: смена началась, приветствия нет", fx(() -> s.engine().isRunning()) && !t.contains("ДОБРО ПОЖАЛОВАТЬ"));

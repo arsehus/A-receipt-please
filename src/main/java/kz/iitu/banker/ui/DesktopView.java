@@ -119,7 +119,8 @@ public final class DesktopView extends Pane implements DocHost {
         keysWindow = new KeysWindow(keys, requests::refresh);
         stats = new StatsWindow(engine);
         sound = new Sound(settings);
-        settingsWindow = new SettingsWindow(settings, this::applyTheme, wallpaper, sound);
+        settingsWindow = new SettingsWindow(settings, this::applyTheme, wallpaper, sound,
+                () -> showSaves(SaveMenu.Mode.SAVE), () -> showSaves(SaveMenu.Mode.LOAD));
         notices.setMouseTransparent(true);
         notices.setPrefWidth(420);
         notices.setLayoutX(W - 435);
@@ -128,10 +129,10 @@ public final class DesktopView extends Pane implements DocHost {
         requests.addOnShown(() -> fresh.set(0));
         engine.activeProperty().addListener((o, a, b) -> {
             fresh.set(b != null && !requests.isShown() ? 1 : 0);
-            if (b != null) sound.notify(false);
+            if (b != null && engine.isRunning()) sound.notify(false);
         });
         engine.messages().addListener((javafx.collections.ListChangeListener<kz.iitu.banker.model.ChatMessage>) ch -> {
-            while (ch.next()) if (ch.wasAdded()) sound.notify(true);
+            while (ch.next()) if (ch.wasAdded() && engine.isRunning()) sound.notify(true);
         });
         engine.setOnOutcome(this::toast);
         engine.reputationProperty().addListener((o, a, b) -> {
@@ -613,7 +614,10 @@ public final class DesktopView extends Pane implements DocHost {
     // ------------------------------------------------------------------ клавиши
 
     private void onKey(KeyEvent e) {
-        if (!dialogLayer.getChildren().isEmpty()) return;
+        if (!dialogLayer.getChildren().isEmpty()) {
+            if (!inside(e.getTarget(), dialogLayer) && e.getCode() != javafx.scene.input.KeyCode.TAB) e.consume();
+            return;
+        }
         if (!engine.isPaused() && keysWindow.isCapturing()) {
             keysWindow.capture(e.getCode());
             e.consume();
@@ -672,6 +676,26 @@ public final class DesktopView extends Pane implements DocHost {
 
     public void showIntro() {
         sound.start();
+        showSaves(SaveMenu.Mode.START);
+    }
+
+    private void showSaves(SaveMenu.Mode mode) {
+        new SaveMenu(dialogLayer, engine, tutorial, mode, this::beginNewGame, progress -> {
+            tutorial.stop();
+            closeDocuments();
+            notices.getChildren().clear();
+            messenger.close();
+            stats.close();
+            settingsWindow.close();
+            Spot spot = spots.get(requests);
+            requests.open(windowLayer, spot.x(), spot.y());
+            tutorial.resume(progress);
+            engine.setPaused(false);
+            toast("Игра загружена");
+        }, this::toast).show();
+    }
+
+    private void beginNewGame() {
         if (settings.getBool(WELCOME_SEEN, false)) startGame();
         else showWelcome();
     }
@@ -707,7 +731,7 @@ public final class DesktopView extends Pane implements DocHost {
     private void confirmTutorialRestart() {
         boolean wasPaused = engine.isPaused();
         engine.setPaused(true);
-        DialogOverlay.show(dialogLayer, "ОБУЧЕНИЕ", List.of("Начать новую игру и пройти обучение заново? Весь прогресс будет потерян."),
+        DialogOverlay.show(dialogLayer, "ОБУЧЕНИЕ", List.of("Начать новую игру и пройти обучение заново? Несохранённый прогресс будет потерян."),
                 "ДА, ЗАНОВО", () -> {
                     settings.put(Tutorial.KEY_DONE, "false");
                     startGame();
@@ -720,7 +744,7 @@ public final class DesktopView extends Pane implements DocHost {
         boolean wasPaused = engine.isPaused();
         engine.setPaused(true);
         // «Отмена» возвращает игру в то состояние, в котором она была до вопроса
-        DialogOverlay.show(dialogLayer, "НОВАЯ ИГРА", List.of("Начать заново? Весь прогресс будет потерян."),
+        DialogOverlay.show(dialogLayer, "НОВАЯ ИГРА", List.of("Начать заново? Несохранённый прогресс будет потерян."),
                 "ДА, ЗАНОВО", this::startGame, "ОТМЕНА", () -> {
                     if (!wasPaused) engine.setPaused(false);
                 });

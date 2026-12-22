@@ -1,7 +1,6 @@
 package kz.iitu.banker.model;
 
 import java.util.EnumSet;
-import java.util.Set;
 
 /** Сверка печатных реквизитов выписки с реестром. Операции реестра неизменны. */
 public final class Inspection {
@@ -14,7 +13,7 @@ public final class Inspection {
     }
 
     private Field replaced;
-    private final Set<Field> checked = EnumSet.noneOf(Field.class);
+    private EnumSet<Field> checked = EnumSet.noneOf(Field.class);
     public void forge(Field field) { replaced = field; }
     public Field forgery() { return replaced; }
     public boolean checked(Field field) { return checked.contains(field); }

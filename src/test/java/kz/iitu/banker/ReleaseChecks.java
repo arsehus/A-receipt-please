@@ -158,6 +158,12 @@ public final class ReleaseChecks {
         shot("00-splash");
         fx(() -> key(KeyCode.A));
         Thread.sleep(1200);
+        shot("00-start");
+        fx(() -> {
+            check(!game.isRunning() && game.saves().isEmpty(), "empty start menu");
+            click("НОВАЯ ИГРА");
+        });
+        Thread.sleep(300);
         shot("01-welcome");
         fx(() -> click("К ОБУЧЕНИЮ"));
         Thread.sleep(400);
@@ -237,6 +243,47 @@ public final class ReleaseChecks {
             settings.open(field(desktop,"settingsLayer"),286,82);
         });
         shot("09-settings");
+        fx(() -> click("СОХРАНИТЬ ИГРУ"));
+        shot("09-save-name");
+        fx(() -> {
+            check(game.isPaused(), "save dialog pauses shift");
+            ((TextField)desktop.lookup(".save-name")).setText("Перед проверкой");
+            click("СОХРАНИТЬ");
+        });
+        Thread.sleep(600);
+        fx(() -> {
+            check(!game.isPaused() && game.saves().size()==1, "save and continue");
+            game.decide(true);
+            game.setPaused(true);
+            click("СОХРАНИТЬ ИГРУ");
+            click("СОХРАНИТЬ");
+        });
+        Thread.sleep(550);
+        fx(() -> {
+            check(game.isPaused() && game.saves().size()==2, "save preserves existing pause");
+            game.setPaused(false);
+            click("ЗАГРУЗИТЬ ИГРУ");
+        });
+        shot("09-load");
+        fx(() -> {
+            click("ЗАГРУЗИТЬ");
+            click("ОТМЕНА");
+            click("НАЗАД");
+            check(!game.isPaused(), "cancel load resumes shift");
+            game.setPaused(true);
+            click("ЗАГРУЗИТЬ ИГРУ");
+            ((ListView<?>)desktop.lookup(".save-list")).getSelectionModel().select(1);
+            click("ЗАГРУЗИТЬ");
+            click("ЗАГРУЗИТЬ");
+        });
+        Thread.sleep(550);
+        fx(() -> {
+            check(!game.isPaused() && game.dayProperty().get()==3 && game.applicationNumberProperty().get()==1
+                    && game.activeProperty().get().inspection().checked(Inspection.Field.ACCOUNT), "settings restore inspection");
+            check(game.messages().stream().filter(m->m.sender()==Sender.NEWS).count()==3,"no duplicate orders");
+            PixelWindow settings=field(desktop,"settingsWindow");
+            settings.open(field(desktop,"settingsLayer"),286,82);
+        });
         fx(() -> {
             check(ReleaseChecks.<Map<?,?>>field(field(desktop,"wallpaper"),"gallery").size()==7,"7 wallpapers");
             var settings = new SettingsDao(db);
@@ -251,6 +298,26 @@ public final class ReleaseChecks {
             check(game.isFired() && !game.isRunning(),"fired at close");
         });
         shot("10-fired");
+        fx(() -> {
+            desktop.dispose();
+            game.shutdown();
+            var settings = new SettingsDao(db);
+            game = new GameEngine(db);
+            desktop = new DesktopView(game, settings, new KeyBindings(settings));
+            scene.setRoot(new StackPane(desktop));
+            desktop.attach(scene);
+            desktop.showIntro();
+        });
+        shot("11-select-save");
+        fx(() -> {
+            var saves = (ListView<?>)desktop.lookup(".save-list");
+            check(saves.getItems().size() == 2, "startup lists both saves");
+            saves.getSelectionModel().select(1);
+            click("ЗАГРУЗИТЬ");
+        });
+        Thread.sleep(550);
+        fx(() -> check(game.isRunning() && game.dayProperty().get()==3 && game.isClockRunning()
+                && game.activeProperty().get().inspection().checked(Inspection.Field.ACCOUNT), "load at startup"));
     }
 
     private static void simulateMonth() {

@@ -280,6 +280,18 @@
 
 /* ===== затемнения ===== */
 .dim { -fx-background-color: rgba(10, 45, 90, 0.50); }
+.save-list, .save-name {
+    -fx-background-color: -c-frame2, -c-panel;
+    -fx-background-insets: 0, 2;
+    -fx-background-radius: 0;
+    -fx-padding: 2;
+}
+.save-name { -fx-text-fill: -c-text; -fx-padding: 12; }
+.save-name:focused { -fx-background-color: -c-accent, -c-panel; }
+.save-list .list-cell { -fx-background-color: -c-panel; -fx-text-fill: -c-text; -fx-padding: 8 14; }
+.save-list .list-cell:filled { -fx-cursor: hand; }
+.save-list .list-cell:filled:hover { -fx-background-color: -c-btn-hover; }
+.save-list .list-cell:filled:selected { -fx-background-color: -c-accent, -c-select; -fx-background-insets: 0, 0 0 0 4; }
 .pause-dim { -fx-background-color: rgba(8, 40, 85, 0.38); }
 
 /* ===== обучение первого дня ===== */

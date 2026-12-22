@@ -29,7 +29,7 @@ function Build-ReceiptPackage([string]$Fx, [string]$Folder) {
 }
 Build-ReceiptPackage "21.0.5" (Join-Path $dist 'portable')
 Build-ReceiptPackage "27.0.1.1" $work
-& $jpackage --type app-image --name ReceiptPlease --app-version 1.0.0 --input $work --dest $dist --main-jar $jar --main-class kz.iitu.banker.Launcher --java-options "--enable-native-access=ALL-UNNAMED" --add-modules "java.se,jdk.unsupported,jdk.unsupported.desktop,jdk.crypto.ec,jdk.charsets,jdk.localedata"
+& $jpackage --type app-image --name ReceiptPlease --app-version 1.0.0 --icon "assets/app-icon.ico" --input $work --dest $dist --main-jar $jar --main-class kz.iitu.banker.Launcher --java-options "--enable-native-access=ALL-UNNAMED" --add-modules "java.se,jdk.unsupported,jdk.unsupported.desktop,jdk.crypto.ec,jdk.charsets,jdk.localedata"
 if ($LASTEXITCODE -ne 0) { throw 'jpackage failed' }
 Copy-Item -LiteralPath README.md -Destination $dist
 Copy-Item -LiteralPath run.bat -Destination "$dist/portable"

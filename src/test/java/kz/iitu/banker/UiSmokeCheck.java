@@ -101,7 +101,9 @@ public class UiSmokeCheck extends Application {
                 String l = s.toLowerCase();
                 return l.contains("банкир") || l.contains("banker");
             }));
-            check("Повторный запуск сразу открывает смену", fx(() -> engine.isRunning()));
+            check("При запуске можно выбрать новую игру", !fx(() -> engine.isRunning()) && texts.contains("НОВАЯ ИГРА"));
+            click(fx(() -> button("НОВАЯ ИГРА")));
+            sleep(700);
             check("смена идёт после старта", fx(() -> engine.isRunning()));
             check("окно «Заявки клиентов» открылось", titles().contains("Заявки клиентов"));
             check("кнопка паузы появилась, без текста", pauseButtonVisible() && fx(() -> pauseButton().getText() == null || pauseButton().getText().isEmpty()));

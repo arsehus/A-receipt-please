@@ -18,8 +18,9 @@ public final class SettingsWindow extends PixelWindow {
     private final Button animOn = new Button("ВКЛ");
     private final Button animOff = new Button("ВЫКЛ");
 
-    public SettingsWindow(SettingsDao settings, Consumer<Boolean> onTheme, Wallpaper wallpaper, Sound sound) {
-        super("Настройки", 720, 380);
+    public SettingsWindow(SettingsDao settings, Consumer<Boolean> onTheme, Wallpaper wallpaper, Sound sound,
+                          Runnable onSave, Runnable onLoad) {
+        super("Настройки", 720, 410);
         boolean isDark = settings.getBool("dark", false);
         boolean anim = settings.getBool("animations", true);
         PixelWindow.animations = anim;
@@ -110,7 +111,15 @@ public final class SettingsWindow extends PixelWindow {
                 new VBox(9, animTitle, new HBox(8, animOn, animOff)));
         HBox audio = new HBox(14, music, tracks);
         audio.setAlignment(Pos.CENTER_LEFT);
-        root.getChildren().addAll(controls, new Label("Обои рабочего стола"), thumbs, audio,
+        Button save = new Button("СОХРАНИТЬ ИГРУ");
+        save.getStyleClass().addAll("pixel-button", "btn-accent");
+        save.setOnAction(e -> onSave.run());
+        Button load = new Button("ЗАГРУЗИТЬ ИГРУ");
+        load.getStyleClass().add("pixel-button");
+        load.setOnAction(e -> onLoad.run());
+        HBox game = new HBox(10, save, load);
+        game.getStyleClass().add("panel-flat");
+        root.getChildren().addAll(game, controls, new Label("Обои рабочего стола"), thumbs, audio,
                 slider("Музыка", "volume", sound.volume(), settings, sound::volume),
                 slider("Уведомления", "effects", sound.effects(), settings, sound::effects), status, note);
         setCenter(root);

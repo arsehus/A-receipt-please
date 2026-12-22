@@ -87,7 +87,7 @@ public final class Stage3Checks {
         System.out.println("до миграции: " + java.util.Arrays.toString(before));
 
         try (Database db = new Database(legacy.toString())) {
-            check("существующая база мигрирует до версии 3", db.schemaVersion() == 3);
+            check("существующая база мигрирует до версии 4", db.schemaVersion() == 4);
             try (Connection c = DriverManager.getConnection("jdbc:sqlite:" + legacy)) {
                 boolean same = true;
                 for (int i = 0; i < tables.length; i++) same &= count(c, tables[i]) == before[i];
@@ -95,7 +95,7 @@ public final class Stage3Checks {
                 check("появились таблицы application и reputation_event, столбец loan.application_id",
                         scalar(c, "SELECT COUNT(*) FROM sqlite_master WHERE name IN ('application','reputation_event')") == 2
                                 && scalar(c, "SELECT COUNT(*) FROM pragma_table_info('loan') WHERE name = 'application_id'") == 1);
-                check("записаны версии 1–3 в schema_migrations", count(c, "schema_migrations") == 3);
+                check("записаны версии 1–4 в schema_migrations", count(c, "schema_migrations") == 4);
             }
         }
         File bak = WORK.resolve("legacy.db.bak-v1").toFile();
@@ -107,12 +107,12 @@ public final class Stage3Checks {
         }
         long modified = bak.lastModified();
         try (Database db = new Database(legacy.toString())) {
-            check("повторное открытие: версия 3, миграции не повторяются", db.schemaVersion() == 3);
+            check("повторное открытие: версия 4, миграции не повторяются", db.schemaVersion() == 4);
         }
         check("повторное открытие не перезаписало резервную копию", bak.lastModified() == modified);
 
         try (Database db = new Database(WORK.resolve("fresh.db").toString())) {
-            check("новая база создаётся сразу на версии 3, справочник заполнен (72 строки)", db.schemaVersion() == 3
+            check("новая база создаётся сразу на версии 4, справочник заполнен (72 строки)", db.schemaVersion() == 4
                     && count(db.connection(), "param") == 72);
         }
         check("для новой базы резервная копия не создаётся", !new File(WORK.resolve("fresh.db") + ".bak-v0").exists());

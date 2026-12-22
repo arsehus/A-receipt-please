@@ -25,6 +25,7 @@ import javafx.util.Duration;
 import kz.iitu.banker.db.SettingsDao;
 import kz.iitu.banker.logic.DecisionEvent;
 import kz.iitu.banker.logic.GameEngine;
+import kz.iitu.banker.logic.GameState.TutorialProgress;
 import kz.iitu.banker.logic.RuleBook;
 import kz.iitu.banker.model.Client;
 
@@ -175,6 +176,19 @@ public final class Tutorial {
     }
 
     public boolean isActive() { return active; }
+
+    public TutorialProgress progress() {
+        return active ? new TutorialProgress(Math.max(0, index), decisions, feedback1, feedback2) : null;
+    }
+
+    public void resume(TutorialProgress saved) {
+        if (saved == null || saved.step() < 0 || saved.step() >= steps.size()) return;
+        begin();
+        decisions = saved.decisions();
+        feedback1 = saved.first();
+        feedback2 = saved.second();
+        show(saved.step());
+    }
     public int stepCount() { return steps.size(); }
     public int stepIndex() { return index; }
     public Kind currentKind() { return index >= 0 && index < steps.size() ? steps.get(index).kind() : null; }

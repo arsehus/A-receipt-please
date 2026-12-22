@@ -28,7 +28,7 @@ public final class Database implements AutoCloseable {
             connection = DriverManager.getConnection("jdbc:sqlite:" + path);
             try (Statement st = connection.createStatement()) {
                 st.execute("PRAGMA foreign_keys = ON");
-                st.execute("PRAGMA synchronous = OFF");
+                st.execute("PRAGMA synchronous = NORMAL");
             }
             Migrations.migrate(this, path);
             seedParamsIfEmpty();
@@ -98,17 +98,15 @@ public final class Database implements AutoCloseable {
     /** Новая игра: чистим игровые таблицы (включая архив заявок); справочник и настройки остаются. */
     public synchronized void resetGame() {
         transaction(conn -> {
-            try (Statement st = conn.createStatement()) {
-                st.execute("DELETE FROM txn");
-                st.execute("DELETE FROM client");
-                st.execute("DELETE FROM loan");
-                st.execute("DELETE FROM history");
-                st.execute("DELETE FROM application");
-                st.execute("DELETE FROM reputation_event");
-                st.execute("DELETE FROM recent_param");
-            }
+            clearGame(conn);
             return null;
         });
+    }
+
+    static void clearGame(Connection conn) throws SQLException {
+        try (Statement st = conn.createStatement()) {
+            for (String table : SaveDao.TABLES) st.execute("DELETE FROM " + table);
+        }
     }
 
     @Override

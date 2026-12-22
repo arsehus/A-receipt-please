@@ -116,6 +116,7 @@ public final class MessengerWindow extends PixelWindow {
     }
 
     private void onMessage(ChatMessage m) {
+        if (!engine.isRunning()) return; // восстановление истории при загрузке
         if (isShown() && m.sender() == current) {
             if (messagesBox.getChildren().get(0) instanceof Label) messagesBox.getChildren().clear();
             messagesBox.getChildren().add(bubble(m));
