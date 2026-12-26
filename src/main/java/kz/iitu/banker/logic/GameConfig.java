@@ -14,9 +14,9 @@ public final class GameConfig {
     /** Допустимый диапазон длины рабочего дня в реальных секундах (5-8 минут по ТЗ). */
     public static final int MIN_DAY_SECONDS = 300;
     public static final int MAX_DAY_SECONDS = 480;
-    public static final int DEFAULT_DAY_SECONDS = 360;
+    public static final int DEFAULT_DAY_SECONDS = 300;
 
-    /** Длина дня в реальных секундах: 6 минут по умолчанию; можно переопределить -Dreceipt.daySeconds=... (в пределах 300-480). */
+    /** По умолчанию день длится 5 минут. Параметр -Dreceipt.daySeconds задаёт длительность в пределах 300–480 секунд. */
     public static final int DAY_SECONDS = clamp(Integer.getInteger("receipt.daySeconds", DEFAULT_DAY_SECONDS),
             MIN_DAY_SECONDS, MAX_DAY_SECONDS);
 

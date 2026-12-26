@@ -2,9 +2,9 @@ package kz.iitu.banker.db;
 
 import java.io.File;
 import java.sql.Connection;
+import java.sql.PreparedStatement;
 import java.sql.ResultSet;
 import java.sql.SQLException;
-import java.sql.Statement;
 import java.util.List;
 
 /**
@@ -21,7 +21,7 @@ final class Migrations {
 
     @FunctionalInterface
     interface Step {
-        void apply(Statement st) throws SQLException;
+        void apply(Connection c) throws SQLException;
     }
 
     record Migration(int version, String name, Step step) {}
@@ -32,28 +32,35 @@ final class Migrations {
             new Migration(3, "сверка выписок и финансовый анализ", Migrations::v3),
             new Migration(4, "сохранения игры", Migrations::v4));
 
-    private static void v4(Statement st) throws SQLException {
-        st.execute("""
+    private static void executeDdl(Connection c, String sql) throws SQLException {
+        try (PreparedStatement ps = c.prepareStatement(sql)) {
+            ps.execute();
+        }
+    }
+
+    private static void v4(Connection c) throws SQLException {
+        executeDdl(c, """
                 CREATE TABLE game_save(
                     id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT NOT NULL,
                     created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
                     day INTEGER NOT NULL, minute INTEGER NOT NULL, reputation INTEGER NOT NULL,
                     state TEXT NOT NULL)
                 """);
+        // Имена таблиц нельзя передать через ?. Берём их только из фиксированного списка.
         for (String table : SaveDao.TABLES) {
-            st.execute("CREATE TABLE saved_" + table + " AS SELECT 0 AS save_id, * FROM " + table + " WHERE 0");
-            st.execute("CREATE INDEX idx_saved_" + table + " ON saved_" + table + "(save_id)");
+            executeDdl(c, "CREATE TABLE saved_" + table + " AS SELECT 0 AS save_id, * FROM " + table + " WHERE 0");
+            executeDdl(c, "CREATE INDEX idx_saved_" + table + " ON saved_" + table + "(save_id)");
         }
     }
 
-    private static void v3(Statement st) throws SQLException {
-        st.execute("ALTER TABLE client ADD COLUMN forged_field TEXT");
-        st.execute("ALTER TABLE application ADD COLUMN forged_field TEXT");
-        st.execute("ALTER TABLE application ADD COLUMN checked_fields TEXT");
-        st.execute("ALTER TABLE application ADD COLUMN detected INTEGER");
-        st.execute("ALTER TABLE application ADD COLUMN estimate INTEGER");
-        st.execute("ALTER TABLE application ADD COLUMN monthly_free INTEGER");
-        st.execute("ALTER TABLE application ADD COLUMN pti REAL");
+    private static void v3(Connection c) throws SQLException {
+        executeDdl(c, "ALTER TABLE client ADD COLUMN forged_field TEXT");
+        executeDdl(c, "ALTER TABLE application ADD COLUMN forged_field TEXT");
+        executeDdl(c, "ALTER TABLE application ADD COLUMN checked_fields TEXT");
+        executeDdl(c, "ALTER TABLE application ADD COLUMN detected INTEGER");
+        executeDdl(c, "ALTER TABLE application ADD COLUMN estimate INTEGER");
+        executeDdl(c, "ALTER TABLE application ADD COLUMN monthly_free INTEGER");
+        executeDdl(c, "ALTER TABLE application ADD COLUMN pti REAL");
     }
 
     static final int LATEST = ALL.get(ALL.size() - 1).version();
@@ -68,19 +75,19 @@ final class Migrations {
         if (current == LATEST) return;
         if (current >= 1) backup(c, path, current);
 
-        try (Statement st = c.createStatement()) {
-            st.execute("CREATE TABLE IF NOT EXISTS schema_migrations(version INTEGER PRIMARY KEY, name TEXT NOT NULL, applied_at TEXT NOT NULL)");
-        }
+        executeDdl(c, "CREATE TABLE IF NOT EXISTS schema_migrations(version INTEGER PRIMARY KEY, name TEXT NOT NULL, applied_at TEXT NOT NULL)");
         // пустая база: нужен baseline; база прежней версии: baseline только записывается (шаг идемпотентен)
         boolean needBaseline = current == 0 || !hasVersionRow(c, 1);
         for (Migration m : ALL) {
             boolean run = m.version() > current || (m.version() == 1 && needBaseline);
             if (!run) continue;
             db.transaction(conn -> {
-                try (Statement st = conn.createStatement()) {
-                    m.step().apply(st);
-                    st.executeUpdate("INSERT OR IGNORE INTO schema_migrations(version, name, applied_at) VALUES(" + m.version()
-                            + ", '" + m.name().replace("'", "''") + "', datetime('now'))");
+                m.step().apply(conn);
+                try (PreparedStatement ps = conn.prepareStatement(
+                        "INSERT OR IGNORE INTO schema_migrations(version, name, applied_at) VALUES(?, ?, datetime('now'))")) {
+                    ps.setInt(1, m.version());
+                    ps.setString(2, m.name());
+                    ps.executeUpdate();
                 }
                 return null;
             });
@@ -90,7 +97,8 @@ final class Migrations {
     /** 0 - пустая база; 1 - база прежней версии без таблицы миграций; иначе максимальная записанная версия. */
     static int currentVersion(Connection c) throws SQLException {
         if (tableExists(c, "schema_migrations")) {
-            try (Statement st = c.createStatement(); ResultSet rs = st.executeQuery("SELECT COALESCE(MAX(version), 0) FROM schema_migrations")) {
+            try (PreparedStatement ps = c.prepareStatement("SELECT COALESCE(MAX(version), 0) FROM schema_migrations");
+                 ResultSet rs = ps.executeQuery()) {
                 int v = rs.next() ? rs.getInt(1) : 0;
                 if (v > 0) return v;
             }
@@ -99,13 +107,16 @@ final class Migrations {
     }
 
     private static boolean hasVersionRow(Connection c, int version) throws SQLException {
-        try (Statement st = c.createStatement(); ResultSet rs = st.executeQuery("SELECT 1 FROM schema_migrations WHERE version = " + version)) {
-            return rs.next();
+        try (PreparedStatement ps = c.prepareStatement("SELECT 1 FROM schema_migrations WHERE version = ?")) {
+            ps.setInt(1, version);
+            try (ResultSet rs = ps.executeQuery()) {
+                return rs.next();
+            }
         }
     }
 
     private static boolean tableExists(Connection c, String name) throws SQLException {
-        try (var ps = c.prepareStatement("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = ?")) {
+        try (PreparedStatement ps = c.prepareStatement("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = ?")) {
             ps.setString(1, name);
             try (ResultSet rs = ps.executeQuery()) {
                 return rs.next();
@@ -118,45 +129,46 @@ final class Migrations {
         if (path == null || path.isBlank() || path.equals(":memory:") || path.startsWith("file::memory:")) return;
         File target = new File(path + ".bak-v" + fromVersion);
         if (target.exists()) return;
-        try (Statement st = c.createStatement()) {
-            st.execute("VACUUM INTO '" + target.getPath().replace("'", "''") + "'");
+        try (PreparedStatement ps = c.prepareStatement("VACUUM INTO ?")) {
+            ps.setString(1, target.getPath());
+            ps.execute();
         }
     }
 
     // ------------------------------------------------------------------ шаги
 
-    private static void v1(Statement st) throws SQLException {
+    private static void v1(Connection c) throws SQLException {
         // справочник: профессии, состояния, причины, жизненные ситуации (по 15-20 вариантов)
-        st.execute("CREATE TABLE IF NOT EXISTS param(" +
+        executeDdl(c, "CREATE TABLE IF NOT EXISTS param(" +
                 "id INTEGER PRIMARY KEY AUTOINCREMENT, category TEXT NOT NULL, value TEXT NOT NULL," +
                 "num1 REAL NOT NULL DEFAULT 0, num2 REAL NOT NULL DEFAULT 0, tag TEXT NOT NULL DEFAULT ''," +
                 "UNIQUE(category, value))");
         // последние использованные параметры: чтобы клиенты не повторялись
-        st.execute("CREATE TABLE IF NOT EXISTS recent_param(" +
+        executeDdl(c, "CREATE TABLE IF NOT EXISTS recent_param(" +
                 "id INTEGER PRIMARY KEY AUTOINCREMENT, category TEXT NOT NULL, value TEXT NOT NULL)");
         // активная заявка (после решения строка переносится в архив application и удаляется)
-        st.execute("CREATE TABLE IF NOT EXISTS client(" +
+        executeDdl(c, "CREATE TABLE IF NOT EXISTS client(" +
                 "id INTEGER PRIMARY KEY AUTOINCREMENT, full_name TEXT, female INTEGER, age INTEGER, birth_date TEXT," +
                 "profession TEXT, employer TEXT, fin_state TEXT, reason TEXT, life_situation TEXT," +
                 "income INTEGER, balance INTEGER, product TEXT, amount INTEGER, term INTEGER, vip INTEGER," +
                 "avatar_seed INTEGER, overdue INTEGER, casino INTEGER, cert_income INTEGER, cert_employer TEXT," +
                 "id_name TEXT, id_birth TEXT, id_number TEXT, id_expiry TEXT)");
-        st.execute("CREATE TABLE IF NOT EXISTS txn(" +
+        executeDdl(c, "CREATE TABLE IF NOT EXISTS txn(" +
                 "id INTEGER PRIMARY KEY AUTOINCREMENT, client_id INTEGER NOT NULL REFERENCES client(id) ON DELETE CASCADE," +
                 "seq INTEGER, tx_date TEXT, descr TEXT, amount INTEGER, balance_after INTEGER, kind TEXT)");
         // выданные кредиты, которые ещё предстоит вернуть (или не вернуть)
-        st.execute("CREATE TABLE IF NOT EXISTS loan(" +
+        executeDdl(c, "CREATE TABLE IF NOT EXISTS loan(" +
                 "id INTEGER PRIMARY KEY AUTOINCREMENT, client_name TEXT, vip INTEGER, amount INTEGER," +
                 "day_issued INTEGER, due_tick INTEGER, will_repay INTEGER, status TEXT, note TEXT)");
-        st.execute("CREATE TABLE IF NOT EXISTS history(" +
+        executeDdl(c, "CREATE TABLE IF NOT EXISTS history(" +
                 "id INTEGER PRIMARY KEY AUTOINCREMENT, day INTEGER, client_name TEXT, product TEXT," +
                 "amount INTEGER, decision TEXT, correct INTEGER)");
-        st.execute("CREATE TABLE IF NOT EXISTS setting(k TEXT PRIMARY KEY, v TEXT)");
+        executeDdl(c, "CREATE TABLE IF NOT EXISTS setting(k TEXT PRIMARY KEY, v TEXT)");
     }
 
-    private static void v2(Statement st) throws SQLException {
+    private static void v2(Connection c) throws SQLException {
         // Архив завершённых заявок: снимок анкеты и финансов, скрытая правда, решение игрока, корректность и исход.
-        st.execute("CREATE TABLE IF NOT EXISTS application(" +
+        executeDdl(c, "CREATE TABLE IF NOT EXISTS application(" +
                 "id INTEGER PRIMARY KEY," +                       // совпадает с client.id, уникален за всё время (AUTOINCREMENT)
                 "day INTEGER NOT NULL, seq INTEGER NOT NULL, shown_minute INTEGER, decided_minute INTEGER," +
                 "status TEXT NOT NULL," +                         // DECIDED | EXPIRED (смена закончилась до решения)
@@ -171,11 +183,11 @@ final class Migrations {
                 "outcome TEXT NOT NULL DEFAULT 'NONE'," +         // NONE | PENDING | REPAID | DEFAULTED
                 "will_repay INTEGER, due_tick INTEGER, outcome_day INTEGER," +
                 "created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP)");
-        st.execute("CREATE INDEX IF NOT EXISTS idx_application_day ON application(day)");
-        st.execute("CREATE INDEX IF NOT EXISTS idx_application_outcome ON application(outcome)");
-        st.execute("CREATE TABLE IF NOT EXISTS reputation_event(" +
+        executeDdl(c, "CREATE INDEX IF NOT EXISTS idx_application_day ON application(day)");
+        executeDdl(c, "CREATE INDEX IF NOT EXISTS idx_application_outcome ON application(outcome)");
+        executeDdl(c, "CREATE TABLE IF NOT EXISTS reputation_event(" +
                 "id INTEGER PRIMARY KEY AUTOINCREMENT, day INTEGER NOT NULL, minute INTEGER NOT NULL," +
                 "delta INTEGER NOT NULL, reason TEXT NOT NULL, application_id INTEGER)");
-        st.execute("ALTER TABLE loan ADD COLUMN application_id INTEGER");
+        executeDdl(c, "ALTER TABLE loan ADD COLUMN application_id INTEGER");
     }
 }
